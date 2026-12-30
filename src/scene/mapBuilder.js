@@ -1301,16 +1301,18 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
   // ---------------------------------------------------------------------------
   // 9. Fast spatial query helpers
   // ---------------------------------------------------------------------------
-  function getNearestRoad(x, z, maxDist = 120) {
+  function getNearestRoad(x, z, maxDist = 120, drivableOnly = false) {
+    const grid = drivableOnly ? drivableGrid : allRoadsGrid;
+    const segments = drivableOnly ? drivableSegments : roadSegments;
     let best = null;
     let bestDistSq = maxDist * maxDist;
     const radii = [40, 80, maxDist];
 
     for (let ri = 0; ri < radii.length; ri++) {
       const r = Math.min(radii[ri], maxDist);
-      const candidates = allRoadsGrid.queryRadius(x, z, r);
+      const candidates = grid.queryRadius(x, z, r);
       for (let i = 0; i < candidates.length; i++) {
-        const seg = roadSegments[candidates[i]];
+        const seg = segments[candidates[i]];
         const res = distToSegmentSq(x, z, seg);
         if (res.distSq < bestDistSq) {
           bestDistSq = res.distSq;

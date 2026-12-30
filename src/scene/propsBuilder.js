@@ -11,7 +11,7 @@ import {
 
 // Caps tuned for rich urban density + crisp FPS on desktop & laptop GPUs
 const CAPS = {
-  lamps: 950,
+  lamps: 1500,
   broadleafTrees: 1750,
   cypressTrees: 420,
   bushes: 850,
@@ -940,7 +940,7 @@ function extractGreenAreas(osmData) {
       if (!item || seen.has(item)) continue;
       seen.add(item);
 
-      const poly = normalizePolygon(item.points || item.polygon || item.poly);
+      const poly = normalizePolygon(item.outer || item.points || item.polygon || item.poly);
       if (!poly) continue;
       const area = polygonArea2D(poly);
       if (area < 25) continue;
@@ -1029,6 +1029,10 @@ export function buildStreetProps({
   const sz = spawnPos?.z ?? 0;
   const hasSpawn = Boolean(spawnPos && typeof spawnPos.x === 'number' && typeof spawnPos.z === 'number');
   const distToSpawn = (x, z) => (hasSpawn ? Math.hypot(x - sx, z - sz) : Infinity);
+  // Long ways run far past the downloaded area; don't spend prop budgets out there.
+  const bounds = osmData?.bounds;
+  const inMap = (x, z) =>
+    !bounds || (x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ);
 
   const lampGrid = new PointHashGrid(18);
   const treeGrid = new PointHashGrid(12);
@@ -1060,7 +1064,12 @@ export function buildStreetProps({
   // -------------------------------------------------------------------------
   // 1. Street Lamps (along drivable roads with sidewalks + OSM lamps)
   // -------------------------------------------------------------------------
-  for (let i = 0; i < roadSegments.length && lampTransforms.length < CAPS.lamps; i++) {
+  // Major roads first, so the cap never leaves avenues dark.
+  const lampOrder = roadSegments
+    .map((_, i) => i)
+    .sort((a, b) => roadSegments[b].priority - roadSegments[a].priority);
+  for (let n = 0; n < lampOrder.length && lampTransforms.length < CAPS.lamps; n++) {
+    const i = lampOrder[n];
     const seg = roadSegments[i];
     if (!seg.drivable || !seg.sidewalk || seg.len < 18) continue;
 
@@ -1074,6 +1083,7 @@ export function buildStreetProps({
       const px = seg.x1 + seg.tx * dist + seg.nx * offset * side;
       const pz = seg.z1 + seg.tz * dist + seg.nz * offset * side;
 
+      if (!inMap(px, pz)) continue;
       if (lampGrid.hasNearby(px, pz, 14)) continue;
       if (buildings.containsPoint(px, pz, 0.7)) continue;
       if (roads.isOnRoad(px, pz, 0.15, i, true)) continue;
@@ -1093,6 +1103,7 @@ export function buildStreetProps({
     for (let i = 0; i < osmData.lamps.length && lampTransforms.length < CAPS.lamps; i++) {
       const pt = getPointXY(osmData.lamps[i]);
       if (!pt) continue;
+      if (!inMap(pt.x, pt.z)) continue;
       if (lampGrid.hasNearby(pt.x, pt.z, 8)) continue;
       if (buildings.containsPoint(pt.x, pt.z, 0.6)) continue;
       if (roads.isOnRoad(pt.x, pt.z, 0.1, -1, true)) continue;
@@ -1114,7 +1125,7 @@ export function buildStreetProps({
   // -------------------------------------------------------------------------
   const tryAddTree = (x, z, forceCypress = false, scaleMin = 0.75, scaleMax = 1.55, baseY = LAYERS.landuseAccent, minSpacing = 4.2, roadMargin = 1.0) => {
     if (totalTrees() >= MAX_TOTAL_TREES) return false;
-    if (distToSpawn(x, z) < 10) return false;
+    if (!inMap(x, z) || distToSpawn(x, z) < 10) return false;
     if (treeGrid.hasNearby(x, z, minSpacing)) return false;
     if (buildings.containsPoint(x, z, 1.3)) return false;
     if (roads.isOnRoad(x, z, roadMargin)) return false;
@@ -1154,7 +1165,7 @@ export function buildStreetProps({
 
   const tryAddBush = (x, z, baseY = LAYERS.landuseAccent) => {
     if (bushTransforms.length >= CAPS.bushes) return false;
-    if (distToSpawn(x, z) < 8) return false;
+    if (!inMap(x, z) || distToSpawn(x, z) < 8) return false;
     if (buildings.containsPoint(x, z, 0.8)) return false;
     if (roads.isOnRoad(x, z, 0.6)) return false;
 
@@ -1326,7 +1337,7 @@ export function buildStreetProps({
       for (let a = 0; a < benchTarget * 8 && bp < benchTarget && benchTransforms.length < CAPS.benches; a++) {
         const px = minX + rand() * spanX;
         const pz = minZ + rand() * spanZ;
-        if (!isInsideAreaWithHoles(px, pz, g)) continue;
+        if (!inMap(px, pz) || !isInsideAreaWithHoles(px, pz, g)) continue;
         if (distToSpawn(px, pz) < 8) continue;
         if (benchGrid.hasNearby(px, pz, 9)) continue;
         if (buildings.containsPoint(px, pz, 1.4)) continue;
@@ -1342,7 +1353,7 @@ export function buildStreetProps({
           const tz = -Math.sin(rotY);
           const bx = px + tx * 1.45;
           const bz = pz + tz * 1.45;
-          if (!binGrid.hasNearby(bx, bz, 6) && !buildings.containsPoint(bx, bz, 0.8) && !roads.isOnRoad(bx, bz, 0.5)) {
+          if (inMap(bx, bz) && !binGrid.hasNearby(bx, bz, 6) && !buildings.containsPoint(bx, bz, 0.8) && !roads.isOnRoad(bx, bz, 0.5)) {
             binTransforms.push({ x: bx, y: LAYERS.landuseAccent, z: bz, rotY: 0, sx: 1, sy: 1, sz: 1 });
             binGrid.add(bx, bz);
           }
@@ -1394,6 +1405,7 @@ export function buildStreetProps({
 
         const minCarSpacing = isNarrow ? 9.5 : 7.0;
         if (
+          inMap(px, pz) &&
           distToSpawn(px, pz) >= 20 &&
           !roads.isNearIntersection(px, pz, 20) &&
           !carGrid.hasNearby(px, pz, minCarSpacing) &&
@@ -1419,7 +1431,7 @@ export function buildStreetProps({
   if (Array.isArray(osmData?.benches)) {
     for (let i = 0; i < osmData.benches.length && benchTransforms.length < CAPS.benches; i++) {
       const pt = getPointXY(osmData.benches[i]);
-      if (!pt || distToSpawn(pt.x, pt.z) < 8) continue;
+      if (!pt || !inMap(pt.x, pt.z) || distToSpawn(pt.x, pt.z) < 8) continue;
       if (benchGrid.hasNearby(pt.x, pt.z, 3)) continue;
       if (buildings.containsPoint(pt.x, pt.z, 0.9)) continue;
       if (roads.isOnRoad(pt.x, pt.z, 0.5)) continue;
@@ -1447,7 +1459,7 @@ export function buildStreetProps({
     const px = seg.x1 + seg.tx * dist + seg.nx * offset * side;
     const pz = seg.z1 + seg.tz * dist + seg.nz * offset * side;
 
-    if (distToSpawn(px, pz) < 10) continue;
+    if (!inMap(px, pz) || distToSpawn(px, pz) < 10) continue;
     if (benchGrid.hasNearby(px, pz, 28)) continue;
     if (lampGrid.hasNearby(px, pz, 2.6)) continue;
     if (treeGrid.hasNearby(px, pz, 2.4)) continue;
@@ -1461,7 +1473,7 @@ export function buildStreetProps({
     if (binTransforms.length < CAPS.bins) {
       const bx = px + seg.tx * 1.6;
       const bz = pz + seg.tz * 1.6;
-      if (!binGrid.hasNearby(bx, bz, 8) && !buildings.containsPoint(bx, bz, 0.8) && !roads.isOnRoad(bx, bz, 0.4, i)) {
+      if (inMap(bx, bz) && !binGrid.hasNearby(bx, bz, 8) && !buildings.containsPoint(bx, bz, 0.8) && !roads.isOnRoad(bx, bz, 0.4, i)) {
         binTransforms.push({ x: bx, y: LAYERS.sidewalk, z: bz, rotY: 0, sx: 1, sy: 1, sz: 1 });
         binGrid.add(bx, bz);
       }
@@ -1480,7 +1492,7 @@ export function buildStreetProps({
     const angle = rand() * Math.PI * 2;
     const bx = pt.x + Math.cos(angle) * 3.8;
     const bz = pt.z + Math.sin(angle) * 3.8;
-    if (binGrid.hasNearby(bx, bz, 8)) continue;
+    if (!inMap(bx, bz) || binGrid.hasNearby(bx, bz, 8)) continue;
     if (buildings.containsPoint(bx, bz, 0.8)) continue;
     if (roads.isOnRoad(bx, bz, 0.3, -1, true)) continue;
     binTransforms.push({ x: bx, y: LAYERS.sidewalk, z: bz, rotY: 0, sx: 1, sy: 1, sz: 1 });
@@ -1509,7 +1521,7 @@ export function buildStreetProps({
       const px = backX + rightX * offset;
       const pz = backZ + rightZ * offset;
 
-      if (distToSpawn(px, pz) < 8) continue;
+      if (!inMap(px, pz) || distToSpawn(px, pz) < 8) continue;
       if (signGrid.hasNearby(px, pz, 9)) continue;
       if (buildings.containsPoint(px, pz, 0.6)) continue;
       if (roads.isOnRoad(px, pz, 0.25, segRef.idx, true)) continue;
