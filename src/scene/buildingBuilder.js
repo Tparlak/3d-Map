@@ -466,7 +466,7 @@ function addFlatParapet(outer, roofY, parapetH, thickness, builder) {
     const edgeLen = Math.hypot(oB.x - oA.x, oB.z - oA.z);
     const uMax = edgeLen * 0.25;
     // Outer face
-    builder.addQuadWall(oA.x, oA.z, oB.x, oB.z, roofY - 0.05, yTop, 0, uMax, 0, parapetH * 0.3);
+    builder.addQuadWall(oA.x, oA.z, oB.x, oB.z, roofY, yTop, 0, uMax, 0, parapetH * 0.3);
     // Inner face (reversed order faces inward)
     builder.addQuadWall(iB.x, iB.z, iA.x, iA.z, roofY - 0.02, yTop, 0, uMax, 0, parapetH * 0.3);
     // Top cap

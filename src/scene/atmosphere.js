@@ -187,7 +187,7 @@ export function createAtmosphere(renderer, scene, camera) {
   const shadowTexelSize = (SHADOW_HALF_EXTENT * 2) / SHADOW_MAP_SIZE;
 
   // Warm sunset atmospheric fog for aerial perspective
-  scene.fog = new THREE.FogExp2(0xd6855c, 0.00062);
+  scene.fog = new THREE.FogExp2(SUNSET_COLORS.fog, 0.00062);
   scene.background = new THREE.Color('#2a243e');
 
   // Sunset Sky Dome

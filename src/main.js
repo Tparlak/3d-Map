@@ -109,7 +109,7 @@ async function init() {
     camera,
     domElement: canvas,
     mapData,
-    buildingColliders: buildingData.colliders,
+    buildingColliders: [...buildingData.colliders, ...(propsData.colliders || [])],
     spawnPos,
   });
 

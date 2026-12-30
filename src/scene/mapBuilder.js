@@ -53,7 +53,7 @@ const LANDUSE_ACCENT_STYLES = {
   pitch: { color: 0x3c6f3b, y: 0.048, tex: 'grass', uvScale: 12, roughness: 0.9 },
   track: { color: 0x8c4f41, y: 0.048, tex: null, uvScale: 8, roughness: 0.92 },
   marina: { color: 0x766e66, y: 0.048, tex: 'plaza', uvScale: 10, roughness: 0.9 },
-  parking: { color: 0x50525a, y: 0.05, tex: 'asphalt', uvScale: 8, roughness: 0.88 },
+  parking: { color: 0x50525a, y: 0.05, tex: 'parking', uvScale: 8, roughness: 0.88 },
   plaza: { color: 0x9c9080, y: 0.052, tex: 'plaza', uvScale: 8, roughness: 0.88 },
 };
 
@@ -462,6 +462,8 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
   const texGrass = prepareTexture(textures.grass || null);
   const texPlaza = prepareTexture(textures.plaza || null);
   const texAsphalt = prepareTexture(textures.asphalt || null);
+  const texSidewalk = prepareTexture(textures.sidewalk || null);
+  const texParking = prepareTexture(textures.parking || null);
 
   const areas = osmData?.areas || [];
   const waters = osmData?.waters || [];
@@ -595,6 +597,7 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
     if (style.tex === 'grass') mapTex = texGrass;
     else if (style.tex === 'plaza') mapTex = texPlaza;
     else if (style.tex === 'asphalt') mapTex = texAsphalt;
+    else if (style.tex === 'parking') mapTex = texParking || texAsphalt;
 
     const mat = new THREE.MeshStandardMaterial({
       color: style.color,
@@ -750,8 +753,8 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
     if (!pts || pts.length < 2) continue;
 
     // Slight priority + deterministic hash micro-offset to eliminate z-fighting at crossings.
-    // Max roadY: 0.17 + 10*0.001 + 0.0007 = 0.1807 (well below sidewalk 0.28).
-    const idTie = (hashString(road.id) % 15) * 0.00004;
+    // Max roadY: 0.17 + 10*0.001 + 0.0076 = 0.1876 (well below sidewalk 0.28).
+    const idTie = (hashString(road.id) % 64) * 0.00012;
     const roadY = road.layer + road.priority * 0.001 + idTie;
     const hw = road.width * 0.5;
     const capSegs = road.width >= 6.5 ? 12 : road.width >= 4.0 ? 10 : 8;
@@ -978,7 +981,7 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
   if (sidewalkTopAcc.hasData) {
     const swMat = new THREE.MeshStandardMaterial({
       color: 0xa49b8e,
-      map: texPlaza || null,
+      map: texSidewalk || texPlaza || null,
       roughness: 0.9,
       metalness: 0.0,
       polygonOffset: true,

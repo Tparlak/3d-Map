@@ -509,7 +509,7 @@ function createInstancedMesh(geometry, material, transforms, colors, options = {
   if (options.name) mesh.name = options.name;
   mesh.castShadow = Boolean(options.castShadow);
   mesh.receiveShadow = options.receiveShadow !== false;
-  mesh.frustumCulled = false;
+  mesh.frustumCulled = true;
   if (options.renderOrder !== undefined) mesh.renderOrder = options.renderOrder;
 
   const dummy = new THREE.Matrix4();
@@ -1590,7 +1590,7 @@ export function buildStreetProps({
       roughness: 0.86,
       metalness: 0.02,
     });
-    if (addMesh(createInstancedMesh(trunkGeo, barkMat, broadleafTransforms, null, { name: 'BroadleafTrunks', castShadow: true, receiveShadow: true }))) drawCalls++;
+    if (addMesh(createInstancedMesh(trunkGeo, barkMat, broadleafTransforms, null, { name: 'BroadleafTrunks', castShadow: false, receiveShadow: true }))) drawCalls++;
     if (addMesh(createInstancedMesh(canopyGeo, foliageMat, broadleafTransforms, broadleafColors, { name: 'BroadleafCanopies', castShadow: true, receiveShadow: true }))) drawCalls++;
   }
 
@@ -1602,7 +1602,7 @@ export function buildStreetProps({
       roughness: 0.88,
       metalness: 0.02,
     });
-    if (addMesh(createInstancedMesh(trunkGeo, barkMat, cypressTransforms, null, { name: 'CypressTrunks', castShadow: true, receiveShadow: true }))) drawCalls++;
+    if (addMesh(createInstancedMesh(trunkGeo, barkMat, cypressTransforms, null, { name: 'CypressTrunks', castShadow: false, receiveShadow: true }))) drawCalls++;
     if (addMesh(createInstancedMesh(canopyGeo, cypressMat, cypressTransforms, cypressColors, { name: 'CypressCanopies', castShadow: true, receiveShadow: true }))) drawCalls++;
   }
 
@@ -1721,6 +1721,52 @@ export function buildStreetProps({
     scene.add(group);
   }
 
+  // Build 2D polygon colliders for large street obstacles (parked cars & tree trunks)
+  const colliders = [];
+  const makeOrientedBoxPoly = (x, z, rotY, halfW, halfL) => {
+    const c = Math.cos(rotY || 0);
+    const s = Math.sin(rotY || 0);
+    const corners = [
+      [-halfW, -halfL],
+      [halfW, -halfL],
+      [halfW, halfL],
+      [-halfW, halfL],
+    ];
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    const outer = corners.map(([lx, lz]) => {
+      const wx = x + lx * c + lz * s;
+      const wz = z - lx * s + lz * c;
+      if (wx < minX) minX = wx;
+      if (wx > maxX) maxX = wx;
+      if (wz < minZ) minZ = wz;
+      if (wz > maxZ) maxZ = wz;
+      return { x: wx, z: wz };
+    });
+    return { outer, holes: [], minX, maxX, minZ, maxZ };
+  };
+
+  for (let i = 0; i < carTransforms.length; i++) {
+    const t = carTransforms[i];
+    const halfW = 0.92 * (t.sx ?? 1);
+    const halfL = 2.15 * (t.sz ?? 1);
+    const box = makeOrientedBoxPoly(t.x, t.z, t.rotY || 0, halfW, halfL);
+    colliders.push({ id: `parked_${i}`, ...box });
+  }
+
+  for (let i = 0; i < broadleafTransforms.length; i++) {
+    const t = broadleafTransforms[i];
+    const r = 0.34 * (t.sx ?? 1);
+    const box = makeOrientedBoxPoly(t.x, t.z, 0, r, r);
+    colliders.push({ id: `tree_b_${i}`, ...box });
+  }
+
+  for (let i = 0; i < cypressTransforms.length; i++) {
+    const t = cypressTransforms[i];
+    const r = 0.30 * (t.sx ?? 1);
+    const box = makeOrientedBoxPoly(t.x, t.z, 0, r, r);
+    colliders.push({ id: `tree_c_${i}`, ...box });
+  }
+
   const stats = {
     lamps: lampTransforms.length,
     trees: totalTrees(),
@@ -1730,7 +1776,8 @@ export function buildStreetProps({
     bins: binTransforms.length,
     signs: signPoleTransforms.length,
     drawCalls,
+    colliders: colliders.length,
   };
 
-  return { group, stats };
+  return { group, stats, colliders };
 }
