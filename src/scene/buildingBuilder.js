@@ -192,7 +192,7 @@ function isConvexCCW(outer) {
 }
 
 // Height determination hierarchy for Turkish Körfez neighborhood
-function computeBuildingHeight(b, area, rand) {
+function computeBuildingHeight(b, area, rand, realFacadeHeights) {
   const tags = b.tags || {};
   const bType = String(tags.building || 'yes').toLowerCase();
 
@@ -207,6 +207,12 @@ function computeBuildingHeight(b, area, rand) {
   if (levels !== null) {
     const h = levels * 3.2 + 0.8 + 0.4; // 0.4m parapet/base payı
     return THREE.MathUtils.clamp(h, MIN_BUILDING_HEIGHT, MAX_BUILDING_HEIGHT);
+  }
+
+  // 2.5) Real facade height measured from Panoramax imagery (only when OSM tags are absent)
+  const measuredH = b.id && realFacadeHeights ? realFacadeHeights[b.id] : null;
+  if (Number.isFinite(measuredH) && measuredH > 0) {
+    return THREE.MathUtils.clamp(measuredH, MIN_BUILDING_HEIGHT, MAX_BUILDING_HEIGHT);
   }
 
   // 3) Realistic Turkish Körfez neighborhood heuristics
@@ -836,11 +842,57 @@ function addMosqueArchitecture({
   }
 }
 
-export function buildBuildings({ osmData, textures, scene }) {
+const EDGE_MATCH_TOL = 0.35;
+
+function findMatchingFacadeEdge(candidates, usedIndices, ax, az, bx, bz) {
+  if (!Array.isArray(candidates) || candidates.length === 0) return null;
+  let bestIdx = -1;
+  let bestErr = Infinity;
+  let bestReversed = false;
+
+  for (let i = 0; i < candidates.length; i++) {
+    if (usedIndices.has(i)) continue;
+    const e = candidates[i];
+    if (!e || !Number.isFinite(e.ax) || !Number.isFinite(e.az) || !Number.isFinite(e.bx) || !Number.isFinite(e.bz)) {
+      continue;
+    }
+    const fwdErr = Math.max(
+      Math.abs(ax - e.ax),
+      Math.abs(az - e.az),
+      Math.abs(bx - e.bx),
+      Math.abs(bz - e.bz)
+    );
+    if (fwdErr <= EDGE_MATCH_TOL && fwdErr < bestErr) {
+      bestErr = fwdErr;
+      bestIdx = i;
+      bestReversed = false;
+    }
+    const revErr = Math.max(
+      Math.abs(ax - e.bx),
+      Math.abs(az - e.bz),
+      Math.abs(bx - e.ax),
+      Math.abs(bz - e.az)
+    );
+    if (revErr <= EDGE_MATCH_TOL && revErr < bestErr) {
+      bestErr = revErr;
+      bestIdx = i;
+      bestReversed = true;
+    }
+  }
+
+  if (bestIdx === -1) return null;
+  usedIndices.add(bestIdx);
+  return { edge: candidates[bestIdx], reversed: bestReversed };
+}
+
+export function buildBuildings({ osmData, textures, realFacades = null, scene }) {
   const group = new THREE.Group();
   group.name = 'buildings';
 
   const rawBuildings = Array.isArray(osmData?.buildings) ? osmData.buildings : [];
+  const realFacadeEdges = realFacades?.edges || null;
+  const realFacadeHeights = realFacades?.buildingHeights || null;
+  const realFacadeTextures = Array.isArray(realFacades?.textures) ? realFacades.textures : [];
 
   // Shared materials for roofs, architectural details, rooftop props, and mosques
   const roofTileMat = new THREE.MeshStandardMaterial({
@@ -865,9 +917,9 @@ export function buildBuildings({ osmData, textures, scene }) {
   });
   const balconyRailMat = new THREE.MeshStandardMaterial({
     name: 'building_balcony_rail',
-    color: 0x3b414c,
-    roughness: 0.35,
-    metalness: 0.45,
+    color: 0x565d6a,
+    roughness: 0.46,
+    metalness: 0.35,
   });
   const rooftopBoxMat = new THREE.MeshStandardMaterial({
     name: 'rooftop_elevator_box',
@@ -932,6 +984,17 @@ export function buildBuildings({ osmData, textures, scene }) {
   const facadeBuckets = textures.facadeStyles.map((s) => new MaterialBucket(s.material));
   const groundBuckets = textures.facadeStyles.map((s) => new MaterialBucket(s.groundMaterial));
   const storefrontBuckets = textures.storefrontStyles.map((s) => new MaterialBucket(s.material));
+  const realFacadeBuckets = realFacadeTextures.map((tex, i) => {
+    if (!tex) return null;
+    const mat = new THREE.MeshStandardMaterial({
+      name: `real_facade_atlas_${i}`,
+      map: tex,
+      roughness: 0.84,
+      metalness: 0.02,
+      envMapIntensity: 0.78,
+    });
+    return new MaterialBucket(mat);
+  });
 
   const roofTileBucket = new MaterialBucket(roofTileMat);
   const roofFlatBucket = new MaterialBucket(roofFlatMat);
@@ -959,6 +1022,9 @@ export function buildBuildings({ osmData, textures, scene }) {
     flatRoofs: 0,
     balconies: 0,
     rooftopProps: 0,
+    realFacadeAtlases: realFacadeBuckets.filter(Boolean).length,
+    realFacadeBuildings: 0,
+    realFacadeWalls: 0,
     drawCalls: 0,
   };
 
@@ -988,12 +1054,15 @@ export function buildBuildings({ osmData, textures, scene }) {
     const bType = String(tags.building || 'yes').toLowerCase();
     const isMosque = Boolean(b.isMosque || bType === 'mosque');
     const rand = seededRandom(hashString(`bld_${b.id ?? idx}`));
-    const height = computeBuildingHeight(b, area, rand);
+    const height = computeBuildingHeight(b, area, rand, realFacadeHeights);
     const bounds = computeBounds(outer);
     const centroid = polygonCentroid(outer);
     const baseY = LAYERS.buildingBase;
     const roofY = baseY + height;
     const obb = computeOBB(outer);
+    const candidateEdges = !isMosque && realFacadeEdges && b.id ? realFacadeEdges[b.id] : null;
+    const usedFacadeEdgeIndices = candidateEdges ? new Set() : null;
+    let buildingHasRealFacade = false;
 
     // Choose style deterministically
     const styleIdx = Math.floor(rand() * textures.facadeStyles.length);
@@ -1041,6 +1110,28 @@ export function buildBuildings({ osmData, textures, scene }) {
           continue;
         }
 
+        // Check real Panoramax photo facade match by world coordinates
+        if (!isHole && candidateEdges) {
+          const match = findMatchingFacadeEdge(
+            candidateEdges, usedFacadeEdgeIndices, a.x, a.z, c.x, c.z
+          );
+          if (match) {
+            const atlasIdx = match.edge.atlas;
+            const realBucket = realFacadeBuckets[atlasIdx];
+            if (realBucket) {
+              const u0 = match.reversed ? match.edge.u1 : match.edge.u0;
+              const u1 = match.reversed ? match.edge.u0 : match.edge.u1;
+              realBucket.builder.addQuadWall(
+                a.x, a.z, c.x, c.z, baseY, roofY,
+                u0, u1, match.edge.v0, match.edge.v1
+              );
+              buildingHasRealFacade = true;
+              stats.realFacadeWalls++;
+              continue; // No procedural storefront, signs, or protruding balconies on photo wall
+            }
+          }
+        }
+
         if (hasStorefront && !isHole) {
           const splitY = baseY + STOREFRONT_HEIGHT;
           storefrontBuckets[storeIdx].builder.addQuadWall(
@@ -1081,6 +1172,10 @@ export function buildBuildings({ osmData, textures, scene }) {
           }
         }
       }
+    }
+
+    if (buildingHasRealFacade) {
+      stats.realFacadeBuildings++;
     }
 
     // Roof construction
@@ -1243,6 +1338,9 @@ export function buildBuildings({ osmData, textures, scene }) {
     ...facadeBuckets.map((b, i) => ({ bucket: b, name: `buildings_facade_${i}` })),
     ...groundBuckets.map((b, i) => ({ bucket: b, name: `buildings_ground_${i}` })),
     ...storefrontBuckets.map((b, i) => ({ bucket: b, name: `buildings_storefront_${i}` })),
+    ...realFacadeBuckets
+      .map((b, i) => (b ? { bucket: b, name: `buildings_real_facade_${i}` } : null))
+      .filter(Boolean),
     { bucket: roofTileBucket, name: 'buildings_roof_tile' },
     { bucket: roofFlatBucket, name: 'buildings_roof_flat' },
     { bucket: concreteTrimBucket, name: 'buildings_concrete_trim' },

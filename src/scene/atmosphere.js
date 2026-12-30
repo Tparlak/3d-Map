@@ -5,11 +5,10 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SUNSET_COLORS } from './config.js';
 
-// Coordinate convention: +X = East, +Y = Up, +Z = South (-Z = North)
-// Low setting sun toward West-Southwest for dramatic golden shadows across Hacı Osman Mahallesi.
-const SUN_AZIMUTH_DEG = 245;
-const SUN_ELEVATION_DEG = 9.5;
-const SHADOW_HALF_EXTENT = 130;
+// Golden late-afternoon / early sunset toward West-Southwest so warm light reaches street level too.
+const SUN_AZIMUTH_DEG = 242;
+const SUN_ELEVATION_DEG = 18.5;
+const SHADOW_HALF_EXTENT = 135;
 const SHADOW_MAP_SIZE = 2048;
 const SHADOW_DISTANCE = 280;
 
@@ -147,11 +146,11 @@ function createSunsetSkyMaterial(sunDirection, enableClouds = true) {
     uniforms: {
       uSunDir: { value: sunDirection.clone().normalize() },
       uTime: { value: 0 },
-      uHorizonColor: { value: new THREE.Color('#ffae66') },
-      uCoralColor: { value: new THREE.Color('#ea775b') },
-      uMauveColor: { value: new THREE.Color('#7d4e6f') },
-      uZenithColor: { value: new THREE.Color('#182246') },
-      uGroundBounceColor: { value: new THREE.Color('#3b2824') },
+      uHorizonColor: { value: new THREE.Color('#f7be84') },
+      uCoralColor: { value: new THREE.Color('#e2997f') },
+      uMauveColor: { value: new THREE.Color('#707ba3') },
+      uZenithColor: { value: new THREE.Color('#243866') },
+      uGroundBounceColor: { value: new THREE.Color('#5a4e46') },
       uSunColor: { value: new THREE.Color(SUNSET_COLORS.sun) },
       uEnableClouds: { value: enableClouds ? 1.0 : 0.0 },
     },
@@ -174,7 +173,7 @@ export function createAtmosphere(renderer, scene, camera) {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-  // Compute low golden sunset sun vector (West-Southwest, 9.5° elevation)
+  // Compute golden-hour sun vector (West-Southwest, 18.5° elevation)
   const az = THREE.MathUtils.degToRad(SUN_AZIMUTH_DEG);
   const el = THREE.MathUtils.degToRad(SUN_ELEVATION_DEG);
   const sunDirection = new THREE.Vector3(
@@ -186,9 +185,9 @@ export function createAtmosphere(renderer, scene, camera) {
   const lightBasis = buildLightBasis(sunDirection);
   const shadowTexelSize = (SHADOW_HALF_EXTENT * 2) / SHADOW_MAP_SIZE;
 
-  // Warm sunset atmospheric fog for aerial perspective
-  scene.fog = new THREE.FogExp2(SUNSET_COLORS.fog, 0.00062);
-  scene.background = new THREE.Color('#2a243e');
+  // Subtle warm atmospheric haze for aerial perspective without muddy wash
+  scene.fog = new THREE.FogExp2(SUNSET_COLORS.fog, 0.00042);
+  scene.background = new THREE.Color('#3d4868');
 
   // Sunset Sky Dome
   const skyGeo = new THREE.SphereGeometry(4800, 48, 32);
@@ -199,7 +198,7 @@ export function createAtmosphere(renderer, scene, camera) {
   skyMesh.renderOrder = -1000;
   scene.add(skyMesh);
 
-  // Subtle PMREM environment map generated from sunset gradient dome
+  // Balanced PMREM environment map generated from sunset gradient dome
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
   pmremGenerator.compileEquirectangularShader();
   const envScene = new THREE.Scene();
@@ -213,8 +212,8 @@ export function createAtmosphere(renderer, scene, camera) {
   envMat.dispose();
   pmremGenerator.dispose();
 
-  // Primary golden key sunlight with tight crisp shadow frustum following the car
-  const sunLight = new THREE.DirectionalLight(0xffb86c, 3.1);
+  // Primary golden-hour key sunlight with crisp shadow frustum following the car
+  const sunLight = new THREE.DirectionalLight(0xffca91, 2.85);
   sunLight.name = 'SunsetKeyLight';
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
@@ -224,25 +223,25 @@ export function createAtmosphere(renderer, scene, camera) {
   sunLight.shadow.camera.bottom = -SHADOW_HALF_EXTENT;
   sunLight.shadow.camera.near = 10;
   sunLight.shadow.camera.far = 620;
-  sunLight.shadow.bias = -0.0004;
-  sunLight.shadow.normalBias = 0.04;
+  sunLight.shadow.bias = -0.00035;
+  sunLight.shadow.normalBias = 0.035;
   sunLight.position.copy(sunDirection).multiplyScalar(SHADOW_DISTANCE);
   sunLight.target.position.set(0, 0, 0);
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  // Subtle cool twilight fill light from the opposite direction so shadowed facades stay legible
-  const fillLight = new THREE.DirectionalLight(0x6e7db5, 0.45);
+  // Natural cool-neutral atmospheric sky fill light so shadowed facades, cars, and asphalt stay realistic
+  const fillLight = new THREE.DirectionalLight(0xb5c3d8, 0.98);
   fillLight.name = 'TwilightFillLight';
   fillLight.castShadow = false;
-  fillLight.position.set(-sunDirection.x, 0.45, -sunDirection.z).normalize().multiplyScalar(220);
+  fillLight.position.set(-sunDirection.x, 0.65, -sunDirection.z).normalize().multiplyScalar(220);
   scene.add(fillLight);
 
-  // Hemisphere sky/ground ambient balance
+  // Hemisphere sky/ground bounce for lifelike outdoor shadow ambient
   const hemiLight = new THREE.HemisphereLight(
     SUNSET_COLORS.hemiSky,
     SUNSET_COLORS.hemiGround,
-    0.95
+    1.14
   );
   hemiLight.name = 'SunsetHemiLight';
   scene.add(hemiLight);
@@ -261,9 +260,9 @@ export function createAtmosphere(renderer, scene, camera) {
 
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(width, height),
-    0.30, // strength
-    0.42, // radius
-    0.85  // threshold
+    0.20, // strength (cleaner highlights, less foggy halo)
+    0.34, // radius
+    0.92  // threshold
   );
   composer.addPass(bloomPass);
 

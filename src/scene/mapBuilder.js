@@ -599,8 +599,17 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
     else if (style.tex === 'asphalt') mapTex = texAsphalt;
     else if (style.tex === 'parking') mapTex = texParking || texAsphalt;
 
+    // Use near-white tint when a pre-colored texture is bound so textures are never double-darkened
+    let matColor = style.color;
+    if (mapTex) {
+      if (style.tex === 'grass') matColor = 0xcad3be;
+      else if (style.tex === 'plaza') matColor = 0xe8e2d8;
+      else if (style.tex === 'parking') matColor = 0xcbd0d8;
+      else if (style.tex === 'asphalt') matColor = 0xffffff;
+    }
+
     const mat = new THREE.MeshStandardMaterial({
-      color: style.color,
+      color: matColor,
       map: mapTex || null,
       roughness: style.roughness,
       metalness: 0.0,
@@ -848,16 +857,18 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
     let roughness = 0.9;
     if (entry.matKind === 'asphalt') {
       mapTex = texAsphalt;
-      roughness = 0.85;
+      roughness = 0.82;
     } else if (entry.matKind === 'stone') {
       mapTex = texPlaza;
-      roughness = 0.92;
+      roughness = 0.88;
     }
+    // Avoid multiplying dark asphalt texture by dark ROAD_STYLES hex color (previously caused near-black roads)
+    const roadColor = mapTex ? new THREE.Color(entry.matKind === 'asphalt' ? 0xd2cec8 : 0xeae4da) : new THREE.Color(entry.color);
     const mat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(entry.color),
+      color: roadColor,
       map: mapTex || null,
       roughness,
-      metalness: 0.04,
+      metalness: entry.matKind === 'asphalt' ? 0.03 : 0.02,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -980,10 +991,10 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
 
   if (sidewalkTopAcc.hasData) {
     const swMat = new THREE.MeshStandardMaterial({
-      color: 0xa49b8e,
+      color: texSidewalk || texPlaza ? 0xebe6de : 0xb5aba0,
       map: texSidewalk || texPlaza || null,
-      roughness: 0.9,
-      metalness: 0.0,
+      roughness: 0.84,
+      metalness: 0.02,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,

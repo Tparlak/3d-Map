@@ -9,6 +9,7 @@ export const MAP_CONFIG = {
   originLon: 29.7462822,
   osmUrl: `${import.meta.env.BASE_URL}data/haci-osman.osm`,
   boundaryUrl: `${import.meta.env.BASE_URL}data/boundary.json`,
+  facadesManifestUrl: `${import.meta.env.BASE_URL}data/facades_manifest.json`,
 };
 
 export const LAYERS = {
@@ -53,11 +54,11 @@ export const ROAD_STYLES = {
 };
 
 export const SUNSET_COLORS = {
-  fog: 0xd98a5f,
-  horizon: 0xf4a261,
-  zenith: 0x1d2549,
-  sun: 0xffd28e,
-  hemiSky: 0x8f7ca8,
-  hemiGround: 0x4d3426,
-  lampGlow: 0xffc66d,
+  fog: 0xdda883,
+  horizon: 0xf7b97c,
+  zenith: 0x263a64,
+  sun: 0xffcf99,
+  hemiSky: 0xc2cde0,
+  hemiGround: 0x827262,
+  lampGlow: 0xffca72,
 };

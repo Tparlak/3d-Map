@@ -770,22 +770,22 @@ function buildAsphaltTextures(anisotropy) {
   const albedo = makeCanvas(size, size);
   const rough = makeCanvas(size, size);
 
-  albedo.ctx.fillStyle = '#2f3137';
+  albedo.ctx.fillStyle = '#52555e';
   albedo.ctx.fillRect(0, 0, size, size);
-  rough.ctx.fillStyle = rgbStr(220, 220, 220);
+  rough.ctx.fillStyle = rgbStr(196, 196, 196);
   rough.ctx.fillRect(0, 0, size, size);
 
   // Fine mineral aggregate noise
   const aImg = albedo.ctx.getImageData(0, 0, size, size);
   const rImg = rough.ctx.getImageData(0, 0, size, size);
   for (let i = 0; i < aImg.data.length; i += 4) {
-    const n = (rand() - 0.5) * 26;
-    const glint = rand() < 0.025 ? 28 : 0;
-    aImg.data[i] = clampByte(47 + n + glint);
-    aImg.data[i + 1] = clampByte(49 + n + glint);
-    aImg.data[i + 2] = clampByte(55 + n + glint);
+    const n = (rand() - 0.5) * 30;
+    const glint = rand() < 0.03 ? 32 : 0;
+    aImg.data[i] = clampByte(82 + n + glint);
+    aImg.data[i + 1] = clampByte(85 + n + glint);
+    aImg.data[i + 2] = clampByte(94 + n + glint);
 
-    const rv = clampByte(206 + (rand() - 0.5) * 38 - glint * 1.4);
+    const rv = clampByte(188 + (rand() - 0.5) * 44 - glint * 1.6);
     rImg.data[i] = rv;
     rImg.data[i + 1] = rv;
     rImg.data[i + 2] = rv;
@@ -794,13 +794,13 @@ function buildAsphaltTextures(anisotropy) {
   rough.ctx.putImageData(rImg, 0, 0);
 
   // Subtle tire wear sheen patches
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 24; i++) {
     const px = rand() * size;
     const py = rand() * size;
-    const pr = 24 + rand() * 64;
+    const pr = 26 + rand() * 68;
     const g = albedo.ctx.createRadialGradient(px, py, 2, px, py, pr);
-    g.addColorStop(0, 'rgba(30, 32, 36, 0.22)');
-    g.addColorStop(1, 'rgba(30, 32, 36, 0)');
+    g.addColorStop(0, 'rgba(54, 57, 64, 0.28)');
+    g.addColorStop(1, 'rgba(54, 57, 64, 0)');
     albedo.ctx.fillStyle = g;
     albedo.ctx.fillRect(px - pr, py - pr, pr * 2, pr * 2);
   }

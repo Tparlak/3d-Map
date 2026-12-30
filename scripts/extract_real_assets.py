@@ -29,11 +29,8 @@ OSM_PATH = ROOT / "public" / "data" / "haci-osman.osm"
 OUT_DATA = ROOT / "public" / "data"
 OUT_UNDERPASS = OUT_DATA / "underpass"
 
-CACHE_DIR = Path(
-    "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/"
-    "0de94e22-1625-4f63-be8c-ea59a8fa6e48/scratch/pano_cache"
-)
-PREVIEW_DIR = CACHE_DIR.parent
+CACHE_DIR = ROOT / ".cache" / "panoramax"
+PREVIEW_DIR = CACHE_DIR
 
 # Must match src/scene/config.js MAP_CONFIG & src/scene/projection.js WGS84 math
 ORIGIN_LAT = 40.7756993
@@ -55,6 +52,65 @@ PANORAMAX_COLLECTIONS = [
     "1b671612-6c91-4f71-8ed6-b79e7dbf2d0b",  # West corridor (2026-06-14)
     "b35b78cc-e4cf-48e0-ac52-57349725643f",  # D-100 corridor & battı çıktı (2026-05-10)
 ]
+
+# Visually inspected walls excluded due to moving vehicles, box trucks, trees,
+# fences, alley views, or severe warping in Panoramax imagery.
+MANUAL_REJECT_EDGES = {
+    ("way_1315337603", -1017.3, -98.4),   # motion blur / close corner edge
+    ("way_1315337603", -1017.2, -94.2),   # warped grazing close-up
+    ("way_1331422861", 103.6, -12.5),     # side fence / poles / tree
+    ("way_1329633884", 1101.7, 432.8),    # passing yellow bus/truck
+    ("way_1332068904", -136.3, -31.6),    # yard / parking lot
+    ("way_1332068903", -109.1, -47.0),    # large tree blocking facade
+    ("way_1329066742", -432.8, 220.6),    # tree/bush across center
+    ("way_1332068956", -224.7, -36.7),    # dark pergola + tree
+    ("way_1339017860", -786.7, -89.2),    # trees/fence/cars covering wall
+    ("way_1331725075", 239.42, 28.65),    # bush/tree blocking facade
+    ("way_1332068957", -210.1, -34.5),    # road + bushes + sky
+    ("way_1330236171", 147.2, 282.5),     # railing / fence / side view
+    ("way_1329071285", -1123.5, -83.5),   # blurry trees + alley
+    ("way_1329069272", -1036.4, 136.1),   # pine tree covering building
+    ("way_1328780540", 1155.1, 272.5),    # pine tree & yard
+    ("way_1330236178", 392.5, 312.5),     # looking straight down street
+    ("way_1329633882", 1082.5, 430.6),    # dark trees + roof edge
+    ("way_1339017949", -439.3, -43.8),    # cars + trees + fence
+    ("way_1329633747", 1174.0, 459.4),    # shed / tree / dark clutter
+    ("way_1328780548", 1155.3, 247.5),    # box truck filling frame
+    ("way_1329066748", -639.3, 186.3),    # dark foliage / yard
+    ("way_1331421157", 694.6, 161.6),     # looking down residential street
+    ("way_1332067466", -91.9, -6.0),      # white van + dark wall
+    ("way_1330878779", -258.2, 245.0),    # trees / fence
+    ("way_1339017863", -860.83, -95.95),  # car roof box + weeds + person
+    ("way_1328780572", 1470.8, 315.7),    # blurry canopy / shutter
+    ("way_1328780572", 1485.9, 304.5),    # blurry canopy / shutter
+    ("way_1329066746", -664.2, 182.5),    # dark trees / low roof
+    ("way_1328772341", 1544.3, 367.2),    # dark pine trees / wall
+    ("way_1331422861", 100.57, 1.54),     # multi-building row with sky gap & neighbor facade
+    ("way_1331725077", 319.5, 68.9),      # corner skew on narrow front
+    ("way_1315337603", -1012.07, -94.38), # zoomed dark glass arch
+    ("way_1339017886", -889.48, -79.83),  # angled corner wall with blue-tinted glass
+    ("way_1332068904", -172.26, -49.48),  # blank white side wall + tree corner
+    ("way_1330236170", 173.27, 286.92),   # guardrail/fence across foreground
+    ("way_1331421138", 566.3, 130.27),    # side street on right edge
+    ("way_1339017942", -550.22, -69.39),  # blurry yard + fence
+    ("way_1339017948", -461.16, -45.03),  # 3 parked cars covering ground floor
+    ("way_1329069256", -1129.29, 126.14), # side gap between old houses
+    ("way_1330236175", 302.14, 302.58),   # blurry corner/wall
+    ("way_1329066743", -577.05, 195.11),  # big tree blocking left half
+    ("way_1334676076", -954.03, -106.45), # blurry + tree leaves top-left
+    ("way_1334676077", -934.76, -93.18),  # large white van covering facade
+    ("way_1339017880", -761.14, -73.97),  # cluttered dark shutter + car + tree
+    ("way_1328780572", 1487.63, 297.80),  # truck trailer + road sign (not a building)
+    ("way_1339017884", -841.34, -78.71),  # corner bend + sky sliver on left
+    ("way_1332067468", -34.48, -2.82),    # white van blocking center storefront
+}
+
+
+def is_manually_rejected(bid, ax, az):
+    for mb, mx, mz in MANUAL_REJECT_EDGES:
+        if mb == bid and abs(ax - mx) <= 0.25 and abs(az - mz) <= 0.25:
+            return True
+    return False
 
 # D-100 trench corridor bounds in local XZ (cameras inside are ~5.6m below street level)
 def d100_trench_camera_y(x, z):
@@ -176,6 +232,179 @@ def estimate_wall_height(pano_arr, cam_x, cam_y, cam_z, cam_az, ax, az, bx, bz, 
         med = float(np.median(roof_heights))
         return max(3.6, min(21.5, med))
     return fallback_h
+
+
+def find_top_connected_sky(is_sky):
+    """Return boolean mask of sky pixels 8-connected to the top edge or upper corners."""
+    from collections import deque
+
+    h, w = is_sky.shape
+    visited = np.zeros((h, w), dtype=bool)
+    q = deque()
+
+    # Seed from top row (y=0) and upper 22% of left/right borders (corner sky wedges)
+    for x in range(w):
+        if is_sky[0, x]:
+            visited[0, x] = True
+            q.append((0, x))
+    side_max_y = min(h, max(2, int(h * 0.22)))
+    for y in range(1, side_max_y):
+        if is_sky[y, 0] and not visited[y, 0]:
+            visited[y, 0] = True
+            q.append((y, 0))
+        if is_sky[y, w - 1] and not visited[y, w - 1]:
+            visited[y, w - 1] = True
+            q.append((y, w - 1))
+
+    while q:
+        cy, cx = q.popleft()
+        y0 = max(0, cy - 1)
+        y1 = min(h - 1, cy + 1)
+        x0 = max(0, cx - 1)
+        x1 = min(w - 1, cx + 1)
+        for ny in range(y0, y1 + 1):
+            for nx in range(x0, x1 + 1):
+                if not visited[ny, nx] and is_sky[ny, nx]:
+                    visited[ny, nx] = True
+                    q.append((ny, nx))
+    return visited
+
+
+def sky_pixel_mask(arr):
+    """Detect clear daylight sky pixels (avoids darker navy signs and blue-tinted glass)."""
+    r, g, b = arr[..., 0], arr[..., 1], arr[..., 2]
+    lum = 0.299 * r + 0.587 * g + 0.114 * b
+    return (b > r + 22) & (b > 132) & (g > r + 4) & (lum > 105)
+
+
+def trim_top_sky(patch_uint8, h_use):
+    """Trim pure sky rows above the building roofline and adjust h_use proportionally.
+
+    Returns (trimmed_patch, new_h_use, residual_top_connected_sky_frac).
+    """
+    arr = patch_uint8.astype(np.float32)
+    h, w = arr.shape[:2]
+    is_blue_sky = sky_pixel_mask(arr)
+
+    # Walk down from top: trim any row where >12% of width is sky (capped at 36% of height)
+    max_trim = int(h * 0.36)
+    trim_y = 0
+    for y in range(max_trim):
+        row_sky = float(np.mean(is_blue_sky[y]))
+        if row_sky > 0.12:
+            trim_y = y + 1
+        elif y > trim_y + 2:
+            break
+
+    if trim_y > 0:
+        arr = arr[trim_y:, :, :]
+        h_use = h_use * ((h - trim_y) / float(h))
+
+    # Measure remaining top-edge-connected sky inside the trimmed facade
+    conn_sky = find_top_connected_sky(sky_pixel_mask(arr))
+    rem_sky = float(np.mean(conn_sky))
+
+    # Never paint flat blobs over blue glass/signs; reject sky-wedge walls in evaluate_patch_quality instead.
+    return np.clip(arr, 0, 255).astype(np.uint8), h_use, rem_sky
+
+
+def evaluate_patch_quality(patch_uint8, dist, elen, rem_sky=0.0):
+    """Return (ok, reason, metrics) for a sky-trimmed building facade patch."""
+    arr = patch_uint8.astype(np.float32)
+    h, w = arr.shape[:2]
+    if h < 28 or w < 24:
+        return False, "too_small", {}
+
+    r, g, b = arr[..., 0], arr[..., 1], arr[..., 2]
+    lum = 0.299 * r + 0.587 * g + 0.114 * b
+
+    # Top-edge-connected sky check (rejects V-shaped sky gaps & roofline notches,
+    # while allowing isolated blue windows / shop signs inside the facade)
+    is_sky = sky_pixel_mask(arr)
+    conn_sky = find_top_connected_sky(is_sky)
+    sky_frac = max(rem_sky, float(np.mean(conn_sky)))
+    mid_sky = float(np.mean(conn_sky[int(h * 0.14) :, :]))
+    side_w = max(2, int(w * 0.18))
+    left_sky = float(np.mean(conn_sky[:, :side_w]))
+    right_sky = float(np.mean(conn_sky[:, w - side_w :]))
+    upper_cols_sky = np.mean(conn_sky[: max(2, int(h * 0.45)), :], axis=0)
+    max_col_sky = float(np.max(upper_cols_sky))
+    # Fallback loose check in case cables/railings split open sky behind a roof gap
+    raw_upper_sky = float(np.mean(is_sky[: max(2, int(h * 0.35)), :]))
+
+    # Tree/hedge/foliage mask (bright & shadowed greens)
+    is_green = ((g > r + 13) & (g > b + 12) & (g > 48) & (g < 195)) | (
+        (g > r + 7) & (g > b + 8) & (g > 35) & (r < 115) & (b < 105)
+    )
+    green_frac = float(np.mean(is_green))
+    bot_green = float(np.mean(is_green[int(h * 0.80) :, :]))
+
+    # Contrast / darkness / sharpness
+    std_val = float(np.std(arr))
+    mean_lum = float(np.mean(lum))
+    dark_frac = float(np.mean(lum < 34.0))
+    gx = np.abs(np.diff(lum, axis=1))
+    gy = np.abs(np.diff(lum, axis=0))
+    grad_mean = float(0.5 * (np.mean(gx) + np.mean(gy)))
+
+    # Smooth flat bright foreground blocker check (e.g. side of parked white truck/van)
+    lower_mid = lum[int(h * 0.25) :, :]
+    lower_r = r[int(h * 0.25) :, :]
+    lower_g = g[int(h * 0.25) :, :]
+    lower_b = b[int(h * 0.25) :, :]
+    low_sat = (np.maximum(np.maximum(lower_r, lower_g), lower_b) - np.minimum(np.minimum(lower_r, lower_g), lower_b)) < 18
+    bright_flat = (lower_mid > 155) & low_sat
+    lm_gx = np.abs(np.diff(lower_mid, axis=1, prepend=lower_mid[:, :1]))
+    lm_gy = np.abs(np.diff(lower_mid, axis=0, prepend=lower_mid[:1, :]))
+    white_smooth_frac = float(np.mean(bright_flat & ((lm_gx + lm_gy) < 6.0)))
+
+    metrics = {
+        "sky": sky_frac,
+        "mid_sky": mid_sky,
+        "left_sky": left_sky,
+        "right_sky": right_sky,
+        "max_col_sky": max_col_sky,
+        "raw_up_sky": raw_upper_sky,
+        "green": green_frac,
+        "std": std_val,
+        "lum": mean_lum,
+        "dark": dark_frac,
+        "grad": grad_mean,
+        "wflat": white_smooth_frac,
+    }
+
+    if green_frac > 0.10 or bot_green > 0.20:
+        return False, "foliage", metrics
+    if sky_frac > 0.04 or mid_sky > 0.015 or raw_upper_sky > 0.16:
+        return False, "sky_gap", metrics
+    if max(left_sky, right_sky) > 0.08 or max_col_sky > 0.30:
+        return False, "sky_edge", metrics
+    if dark_frac > 0.32 or mean_lum < 54.0:
+        return False, "dark", metrics
+    if std_val < 25.0:
+        return False, "low_contrast", metrics
+    if white_smooth_frac > 0.35:
+        return False, "white_blocker", metrics
+    if grad_mean < 6.4 or (dist > 22.0 and grad_mean < 8.2):
+        return False, "blurry", metrics
+    return True, "ok", metrics
+
+
+def apply_sunset_grade(patch_uint8):
+    """Subtle warm golden-hour color grade + gentle shadow lift so daylight
+    Panoramax photos harmonize cleanly with 3D buildings under sunset lighting."""
+    arr = patch_uint8.astype(np.float32) / 255.0
+    # Lift crushed street-level shadows slightly (soft filmic gamma)
+    arr = np.power(np.clip(arr, 0.0, 1.0), 0.86)
+    # Neutral-warm daylight shift so Three.js golden sunset light blends naturally
+    arr[..., 0] *= 1.04
+    arr[..., 1] *= 1.00
+    arr[..., 2] *= 0.93
+    # Gentle saturation balance
+    lum = (0.299 * arr[..., 0] + 0.587 * arr[..., 1] + 0.114 * arr[..., 2])[..., None]
+    arr = lum + (arr - lum) * 0.90
+    arr *= 0.98
+    return np.clip(arr * 255.0, 0, 255).astype(np.uint8)
 
 
 def seg_intersect_2d(p0x, p0z, p1x, p1z, q0x, q0z, q1x, q1z):
@@ -333,33 +562,48 @@ def load_panoramax_cameras():
     cams = []
     for cid in PANORAMAX_COLLECTIONS:
         url = f"https://api.panoramax.xyz/api/collections/{cid}/items?limit=1000"
-        data = fetch_json(url)
-        for f in data.get("features", []):
-            lon, lat = f["geometry"]["coordinates"]
-            if not (BBOX_MIN_LON <= lon <= BBOX_MAX_LON and BBOX_MIN_LAT <= lat <= BBOX_MAX_LAT):
-                continue
-            props = f.get("properties", {})
-            sd_href = f.get("assets", {}).get("sd", {}).get("href")
-            if not sd_href:
-                continue
-            cx, cz = latlon_to_local(lat, lon)
-            road_y = d100_trench_camera_y(cx, cz)
-            cams.append(
-                {
-                    "id": f["id"],
-                    "collection": cid,
-                    "lat": lat,
-                    "lon": lon,
-                    "x": cx,
-                    "y": road_y + 2.2,
-                    "road_y": road_y,
-                    "z": cz,
-                    "az": float(props.get("view:azimuth", 0.0)),
-                    "date": props.get("datetime", ""),
-                    "license": props.get("license", "CC-BY-SA-4.0"),
-                    "url": sd_href,
-                }
-            )
+        visited = set()
+        page_count = 0
+        col_total = 0
+        while url and url not in visited:
+            visited.add(url)
+            page_count += 1
+            data = fetch_json(url)
+            features = data.get("features", [])
+            col_total += len(features)
+            for f in features:
+                lon, lat = f["geometry"]["coordinates"]
+                if not (BBOX_MIN_LON <= lon <= BBOX_MAX_LON and BBOX_MIN_LAT <= lat <= BBOX_MAX_LAT):
+                    continue
+                props = f.get("properties", {})
+                sd_href = f.get("assets", {}).get("sd", {}).get("href")
+                if not sd_href:
+                    continue
+                cx, cz = latlon_to_local(lat, lon)
+                road_y = d100_trench_camera_y(cx, cz)
+                cams.append(
+                    {
+                        "id": f["id"],
+                        "collection": cid,
+                        "lat": lat,
+                        "lon": lon,
+                        "x": cx,
+                        "y": road_y + 2.2,
+                        "road_y": road_y,
+                        "z": cz,
+                        "az": float(props.get("view:azimuth", 0.0)),
+                        "date": props.get("datetime", ""),
+                        "license": props.get("license", "CC-BY-SA-4.0"),
+                        "url": sd_href,
+                    }
+                )
+            next_url = None
+            for link in data.get("links", []):
+                if link.get("rel") == "next" and link.get("href"):
+                    next_url = link["href"]
+                    break
+            url = next_url
+        print(f"    Collection {cid}: {col_total} item(s) across {page_count} page(s)")
     return cams
 
 
@@ -368,8 +612,11 @@ def main():
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     OUT_DATA.mkdir(parents=True, exist_ok=True)
 
-    print("1/5 Extracting real D-100 underpass textures...")
-    extract_underpass_textures()
+    if "--with-underpass" in sys.argv:
+        print("1/5 Extracting real D-100 underpass textures...")
+        extract_underpass_textures()
+    else:
+        print("1/5 Skipping D-100 underpass textures (pass --with-underpass to extract).")
 
     print("2/5 Loading OSM buildings and Panoramax 360° camera metadata...")
     buildings = parse_osm_buildings()
@@ -446,33 +693,47 @@ def main():
                 cam = cams[ci]
                 dx, dz = cam["x"] - mx, cam["z"] - mz
                 dist = math.hypot(dx, dz)
-                if dist < 4.5 or dist > 42.0:
+                if dist < 5.5 or dist > 26.0:
                     continue
                 cos_ang = (dx * nx + dz * nz) / dist
-                # Must see the front face clearly (within ±66°)
-                if cos_ang < 0.40:
+                # Must see the front face squarely (within ±44°) to prevent corner skew
+                if cos_ang < 0.72:
                     continue
-                # Check edge span angular comfort so wide wall isn't grazing
+                # Also ensure endpoints aren't grazing
+                dax, daz = cam["x"] - a[0], cam["z"] - a[1]
+                dbx, dbz = cam["x"] - c_pt[0], cam["z"] - c_pt[1]
+                da = math.hypot(dax, daz)
+                db = math.hypot(dbx, dbz)
+                if da < 4.8 or db < 4.8:
+                    continue
+                cos_a = (dax * nx + daz * nz) / da
+                cos_b = (dbx * nx + dbz * nz) / db
+                if min(cos_a, cos_b) < 0.42:
+                    continue
+                # Check midpoint occlusion
                 if is_occluded(cam, mx, mz, bi):
                     continue
                 # Also reject camera inside sunken D-100 trench (< -1.5m) for street facades
                 # (retaining wall blocks the lower floors from inside the trench!)
                 if cam["road_y"] < -1.5:
                     continue
-                # Ideal viewing distance is ~10–18m facing straight on
-                dist_penalty = abs(dist - 14.0) * 0.032 + (1.0 / max(dist, 3.0)) * 1.4
-                score = cos_ang * 2.2 - dist_penalty
+                # Ideal viewing distance is ~10–17m facing straight on
+                dist_penalty = abs(dist - 13.5) * 0.036 + (1.0 / max(dist, 4.0)) * 1.4
+                score = cos_ang * 2.4 - dist_penalty
                 if score > best_score:
                     best_score = score
                     best_ci = ci
                     best_dist = dist
 
             if best_ci is not None:
-                # Secondary check at 25% and 75% to avoid heavy corner occlusion
+                # Secondary occlusion check across edge span to avoid corner/adjacent building blocks
                 cam = cams[best_ci]
-                q1x, q1z = a[0] + ex * 0.25, a[1] + ez * 0.25
-                q3x, q3z = a[0] + ex * 0.75, a[1] + ez * 0.75
-                if is_occluded(cam, q1x, q1z, bi) and is_occluded(cam, q3x, q3z, bi):
+                occ_hits = 0
+                for t_samp in (0.2, 0.35, 0.65, 0.8):
+                    sx, sz = a[0] + ex * t_samp, a[1] + ez * t_samp
+                    if is_occluded(cam, sx, sz, bi):
+                        occ_hits += 1
+                if occ_hits >= 2:
                     continue
                 edge_jobs.append(
                     {
@@ -496,6 +757,8 @@ def main():
 
     print("4/5 Downloading required Panoramax SD panoramas in parallel...")
     cam_paths = {}
+    failed_reasons = {}
+    failed_examples = []
     with ThreadPoolExecutor(max_workers=10) as ex:
         futs = {}
         for ci in needed_cams:
@@ -510,9 +773,24 @@ def main():
                 cam_paths[ci] = fut.result()
             except Exception as e:
                 failed += 1
+                reason = f"{type(e).__name__}: {e}"
+                if hasattr(e, "code"):
+                    reason = f"HTTP {e.code} ({type(e).__name__})"
+                failed_reasons[reason] = failed_reasons.get(reason, 0) + 1
+                if len(failed_examples) < 10:
+                    failed_examples.append((cams[ci]["id"], cams[ci]["url"], reason))
             done += 1
             if done % 30 == 0 or done == len(needed_cams):
                 print(f"    Downloaded {done}/{len(needed_cams)} (failed={failed})")
+
+    if failed > 0:
+        print(f"    Download failure breakdown ({failed} failed):")
+        for reason, count in sorted(failed_reasons.items(), key=lambda kv: -kv[1]):
+            print(f"      - {count}x {reason}")
+        for cid, url, reason in failed_examples[:5]:
+            print(f"        e.g. {cid}: {reason} ({url})")
+    else:
+        print("    All required panoramas downloaded successfully (0 failed).")
 
     print("5/5 Rectifying facades & packing JPEG texture atlases...")
     # Group jobs by camera so each pano JPEG is decoded only once
@@ -522,6 +800,8 @@ def main():
             jobs_by_cam.setdefault(j["ci"], []).append(j)
 
     extracted_patches = []
+    rejected_patches = []
+    reject_counts = {}
     bldg_height_samples = {}
     for ci, jobs in jobs_by_cam.items():
         cam = cams[ci]
@@ -536,11 +816,10 @@ def main():
                 h_use = estimate_wall_height(
                     arr, cam["x"], cam["y"], cam["z"], cam["az"], j["ax"], j["az"], j["bx"], j["bz"], j["fallback_h"]
                 )
-            bldg_height_samples.setdefault(j["bid"], []).append(h_use)
 
-            # Scale patch size proportionally (sharp enough for shop signs, compact for GitHub Pages)
-            pw = max(64, min(256, int(round(j["elen"] * 12))))
-            ph = max(64, min(256, int(round(h_use * 12))))
+            # Scale patch size proportionally (razor-sharp shop signs & windows; still fits in 1 atlas)
+            pw = max(96, min(512, int(round(j["elen"] * 20))))
+            ph = max(96, min(512, int(round(h_use * 20))))
             # Snap to multiples of 8 for clean JPEG macroblocks & tight packing
             pw = ((pw + 7) // 8) * 8
             ph = ((ph + 7) // 8) * 8
@@ -550,9 +829,43 @@ def main():
                 j["ax"], j["az"], j["bx"], j["bz"],
                 0.12, 0.12 + h_use, pw, ph,
             )
-            # Mild sunset-neutral brightness tone-down so bright afternoon skies/walls blend smoothly
-            patch = np.clip(patch.astype(np.float32) * 0.90, 0, 255).astype(np.uint8)
-            extracted_patches.append((j, pw, ph, h_use, Image.fromarray(patch)))
+
+            if is_manually_rejected(j["bid"], j["ax"], j["az"]):
+                reject_counts["visual_qa"] = reject_counts.get("visual_qa", 0) + 1
+                rejected_patches.append((j, "visual_qa", {}, Image.fromarray(patch)))
+                continue
+
+            # Trim pure blue sky band above the building's true roofline
+            patch, h_trimmed, rem_sky = trim_top_sky(patch, h_use)
+            ph_trimmed = patch.shape[0]
+
+            # Evaluate quality at standardized ~256px scale (resolution-independent sharpness & faster BFS)
+            eval_scale = min(1.0, 256.0 / max(pw, ph_trimmed))
+            if eval_scale < 0.98:
+                ew = max(24, int(round(pw * eval_scale)))
+                eh = max(28, int(round(ph_trimmed * eval_scale)))
+                eval_patch = np.asarray(Image.fromarray(patch).resize((ew, eh), Image.Resampling.BILINEAR))
+            else:
+                eval_patch = patch
+
+            ok, reason, qm = evaluate_patch_quality(eval_patch, j["dist"], j["elen"], rem_sky)
+            if not ok:
+                reject_counts[reason] = reject_counts.get(reason, 0) + 1
+                rejected_patches.append((j, reason, qm, Image.fromarray(patch)))
+                continue
+
+            if not j["has_explicit_h"]:
+                h_use = max(3.6, h_trimmed)
+            bldg_height_samples.setdefault(j["bid"], []).append(h_use)
+
+            # Warm golden-hour harmony + gentle shadow lift (Three.js applies live sun tint)
+            patch = apply_sunset_grade(patch)
+            extracted_patches.append((j, pw, ph_trimmed, h_use, Image.fromarray(patch)))
+
+    total_rejected = sum(reject_counts.values())
+    print(f"    Quality filter: kept {len(extracted_patches)}, rejected {total_rejected}")
+    for reason, count in sorted(reject_counts.items(), key=lambda kv: -kv[1]):
+        print(f"      - {count}x {reason}")
 
     # Sort tallest first for clean shelf packing into 2048x2048 atlases
     extracted_patches.sort(key=lambda item: (-item[2], -item[1]))
@@ -635,19 +948,33 @@ def main():
     manifest_path = OUT_DATA / "facades_manifest.json"
     manifest_path.write_text(json.dumps(manifest, separators=(",", ":")), encoding="utf-8")
 
-    # Build a diagnostic collage of up to 16 widest patches (clearly shows shop signs!)
-    preview_items = sorted(extracted_patches, key=lambda x: -x[1] * x[2])[:16]
-    grid_w, grid_h = 4, 4
-    cell_w, cell_h = 280, 200
+    # Build a diagnostic collage of up to 24 kept patches (top area + spread)
+    by_area = sorted(extracted_patches, key=lambda x: -x[1] * x[2])
+    preview_items = by_area[:12] + by_area[12::max(1, len(by_area[12:]) // 12)][:12]
+    grid_w, grid_h = 6, 4
+    cell_w, cell_h = 260, 190
     collage = Image.new("RGB", (grid_w * cell_w, grid_h * cell_h), (28, 28, 34))
     draw = ImageDraw.Draw(collage)
-    for idx, (j, pw, ph, h_use, pimg) in enumerate(preview_items):
+    for idx, (j, pw, ph, h_use, pimg) in enumerate(preview_items[:24]):
         gx = (idx % grid_w) * cell_w
         gy = (idx // grid_w) * cell_h
         thumb = pimg.resize((cell_w - 8, cell_h - 24), Image.Resampling.LANCZOS)
         collage.paste(thumb, (gx + 4, gy + 4))
         draw.text((gx + 6, gy + cell_h - 18), f"{j['bid']} L={j['elen']:.1f}m H={h_use:.1f}m d={j['dist']:.0f}m", fill=(240, 220, 180))
     collage.save(PREVIEW_DIR / "facades_preview.jpg", quality=88)
+
+    # Also save a diagnostic collage of rejected patches in .cache/panoramax
+    if rejected_patches:
+        r_items = rejected_patches[::max(1, len(rejected_patches) // 16)][:16]
+        rc = Image.new("RGB", (4 * 260, 4 * 190), (28, 22, 24))
+        rd = ImageDraw.Draw(rc)
+        for idx, (j, reason, qm, pimg) in enumerate(r_items):
+            gx = (idx % 4) * 260
+            gy = (idx // 4) * 190
+            thumb = pimg.resize((252, 166), Image.Resampling.LANCZOS)
+            rc.paste(thumb, (gx + 4, gy + 4))
+            rd.text((gx + 6, gy + 172), f"{j['bid']} [{reason}] d={j['dist']:.0f}m", fill=(255, 180, 150))
+        rc.save(PREVIEW_DIR / "facades_rejected_preview.jpg", quality=85)
 
     total_mb = sum((OUT_DATA / a.replace("data/", "")).stat().st_size for a in atlases) / (1024 * 1024)
     print(

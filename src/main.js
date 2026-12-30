@@ -20,6 +20,57 @@ function setInitialLoading(pct, text) {
   if (status && text) status.textContent = text;
 }
 
+async function loadRealFacades(manifestUrl, maxAnisotropy = 8) {
+  const res = await fetch(manifestUrl);
+  if (!res.ok) {
+    throw new Error(`Cephe manifesti yüklenemedi (${res.status})`);
+  }
+  const manifest = await res.json();
+  if (!manifest || !Array.isArray(manifest.atlases) || !manifest.edges) {
+    throw new Error('Geçersiz cephe manifest biçimi.');
+  }
+
+  const loader = new THREE.TextureLoader();
+  const baseUrl = import.meta.env.BASE_URL;
+  const anisotropy = Math.max(1, Math.min(8, maxAnisotropy || 8));
+
+  const textures = await Promise.all(
+    manifest.atlases.map((relPath) => {
+      const url = `${baseUrl}${String(relPath).replace(/^\/+/, '')}`;
+      return new Promise((resolve) => {
+        loader.load(
+          url,
+          (tex) => {
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.wrapS = THREE.ClampToEdgeWrapping;
+            tex.wrapT = THREE.ClampToEdgeWrapping;
+            tex.anisotropy = anisotropy;
+            tex.generateMipmaps = true;
+            tex.needsUpdate = true;
+            resolve(tex);
+          },
+          undefined,
+          (err) => {
+            console.warn(`Cephe atlası yüklenemedi (${url}):`, err);
+            resolve(null);
+          }
+        );
+      });
+    })
+  );
+
+  if (!textures.some(Boolean)) {
+    throw new Error('Hiçbir cephe atlası yüklenemedi.');
+  }
+
+  return {
+    manifest,
+    textures,
+    edges: manifest.edges,
+    buildingHeights: manifest.buildingHeights || {},
+  };
+}
+
 async function init() {
   const canvas = document.getElementById('scene-canvas');
   if (!canvas) throw new Error('Sahne canvas elemanı bulunamadı.');
@@ -50,10 +101,15 @@ async function init() {
   setInitialLoading(18, 'OpenStreetMap verileri indiriliyor…');
   const projection = new LocalProjection(MAP_CONFIG.originLat, MAP_CONFIG.originLon);
 
-  const [osmRes, boundaryData] = await Promise.all([
+  const maxAnisotropy = renderer.capabilities.getMaxAnisotropy?.() || 8;
+  const [osmRes, boundaryData, realFacades] = await Promise.all([
     fetch(MAP_CONFIG.osmUrl),
     loadBoundary(MAP_CONFIG.boundaryUrl, projection).catch((err) => {
       console.warn('Mahalle sınırı yüklenemedi:', err);
+      return null;
+    }),
+    loadRealFacades(MAP_CONFIG.facadesManifestUrl, maxAnisotropy).catch((err) => {
+      console.warn('Gerçek cephe dokuları yüklenemedi, prosedürel dokular kullanılacak:', err);
       return null;
     }),
   ]);
@@ -87,8 +143,14 @@ async function init() {
   const buildingData = buildBuildings({
     osmData,
     textures,
+    realFacades,
     scene,
   });
+
+  const panoAttrEl = document.getElementById('hud-attribution-panoramax');
+  if (panoAttrEl) {
+    panoAttrEl.style.display = buildingData.stats.realFacadeWalls > 0 ? '' : 'none';
+  }
 
   const spawnPos = mapData.findSpawnPoint();
 
