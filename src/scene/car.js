@@ -1281,7 +1281,7 @@ export function createCar({
 
   function resetToNearestRoad() {
     const road =
-      normalizeRoadResult(mapData?.getNearestRoad?.(state.x, state.z)) ||
+      normalizeRoadResult(mapData?.getNearestRoad?.(state.x, state.z, 120, true)) ||
       normalizeRoadResult(spawnPos) || { x: 0, z: 0, heading: 0, name: '' };
 
     state.x = road.x;
