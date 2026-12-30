@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import './style.css';
-import { MAP_CONFIG } from './scene/config.js';
+import { MAP_CONFIG, PROTOTYPE_CORRIDOR } from './scene/config.js';
 import { LocalProjection } from './scene/projection.js';
 import { parseOsmXml, loadBoundary } from './scene/osmParser.js';
 import { createTextures } from './scene/textures.js';
@@ -10,6 +10,10 @@ import { buildStreetProps } from './scene/propsBuilder.js';
 import { createAtmosphere } from './scene/atmosphere.js';
 import { createCar } from './scene/car.js';
 import { createHud } from './scene/hud.js';
+import { loadTerrain } from './scene/terrain.js';
+import { loadPbrTextures } from './scene/pbrShaders.js';
+import { buildPrototypeCorridor } from './scene/prototypeCorridor.js';
+import { createQualityManager } from './scene/qualityManager.js';
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
@@ -71,6 +75,12 @@ async function loadRealFacades(manifestUrl, maxAnisotropy = 8) {
   };
 }
 
+async function loadBuildingHeightsExt(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`building_heights_ext.json HTTP ${res.status}`);
+  return res.json();
+}
+
 async function init() {
   const canvas = document.getElementById('scene-canvas');
   if (!canvas) throw new Error('Sahne canvas elemanı bulunamadı.');
@@ -97,12 +107,12 @@ async function init() {
   const atmosphere = createAtmosphere(renderer, scene, camera);
   await nextFrame();
 
-  // Fetch boundary and real OpenStreetMap XML data
-  setInitialLoading(18, 'OpenStreetMap verileri indiriliyor…');
+  // Fetch OSM, boundary, Panoramax facades, Copernicus DEM, Overture heights & CC0 PBR maps in parallel
+  setInitialLoading(18, 'OpenStreetMap, DEM ve PBR verileri indiriliyor…');
   const projection = new LocalProjection(MAP_CONFIG.originLat, MAP_CONFIG.originLon);
-
   const maxAnisotropy = renderer.capabilities.getMaxAnisotropy?.() || 8;
-  const [osmRes, boundaryData, realFacades] = await Promise.all([
+
+  const [osmRes, boundaryData, realFacades, terrain, buildingHeightsExt, pbrResult] = await Promise.all([
     fetch(MAP_CONFIG.osmUrl),
     loadBoundary(MAP_CONFIG.boundaryUrl, projection).catch((err) => {
       console.warn('Mahalle sınırı yüklenemedi:', err);
@@ -112,10 +122,24 @@ async function init() {
       console.warn('Gerçek cephe dokuları yüklenemedi, prosedürel dokular kullanılacak:', err);
       return null;
     }),
+    loadTerrain(MAP_CONFIG.terrainMetaUrl),
+    loadBuildingHeightsExt(MAP_CONFIG.buildingHeightsUrl).catch((err) => {
+      console.warn('Dış bina yükseklik verisi yüklenemedi:', err);
+      return null;
+    }),
+    loadPbrTextures(maxAnisotropy).catch((err) => {
+      console.warn('PBR dokuları yüklenemedi:', err);
+      return { sets: {}, loadedCount: 0, totalSets: 0 };
+    }),
   ]);
 
   if (!osmRes.ok) {
     throw new Error(`OSM dosyası yüklenemedi (${osmRes.status}): ${MAP_CONFIG.osmUrl}`);
+  }
+
+  const demAttrEl = document.getElementById('hud-attribution-dem');
+  if (demAttrEl) {
+    demAttrEl.style.display = terrain.loaded ? '' : 'none';
   }
 
   const osmXmlText = await osmRes.text();
@@ -129,21 +153,27 @@ async function init() {
   await nextFrame();
   const textures = createTextures();
 
-  setInitialLoading(64, 'Yollar, kaldırımlar ve arazi katmanları çiziliyor…');
+  setInitialLoading(64, 'Eğimli DEM arazi, yollar ve kaldırımlar çiziliyor…');
   await nextFrame();
   const mapData = buildMapLayers({
     osmData,
     boundaryRings,
     textures,
+    terrain,
+    pbrSets: pbrResult.sets,
     scene,
   });
 
-  setInitialLoading(76, 'Binalar, cepheler ve çatılar yükseltiliyor…');
+  setInitialLoading(74, 'Binalar, cepheler ve çatılar yükseltiliyor…');
   await nextFrame();
   const buildingData = buildBuildings({
     osmData,
     textures,
     realFacades,
+    terrain,
+    buildingHeightsExt,
+    pbrSets: pbrResult.sets,
+    prototypeCorridor: PROTOTYPE_CORRIDOR,
     scene,
   });
 
@@ -152,15 +182,41 @@ async function init() {
     panoAttrEl.style.display = buildingData.stats.realFacadeWalls > 0 ? '' : 'none';
   }
 
+  setInitialLoading(82, 'Bağdat Caddesi 180 m fotogerçekçi prototipi oluşturuluyor…');
+  await nextFrame();
+  const prototypeData = buildPrototypeCorridor({
+    corridor: PROTOTYPE_CORRIDOR,
+    buildingsMeta: buildingData.buildingsMeta,
+    mapData,
+    terrain,
+    pbrSets: pbrResult.sets,
+    atmosphere,
+    scene,
+  });
+
   const spawnPos = mapData.findSpawnPoint();
 
-  setInitialLoading(86, 'Sokak lambaları, ağaçlar ve park halindeki araçlar ekleniyor…');
+  // Check if user opened directly in prototype mode (?proto=1)
+  const params = new URLSearchParams(window.location.search);
+  const startInProto = params.get('proto') === '1';
+  const initialSpawn = startInProto
+    ? {
+        x: PROTOTYPE_CORRIDOR.spawnX,
+        z: PROTOTYPE_CORRIDOR.spawnZ,
+        heading: PROTOTYPE_CORRIDOR.spawnHeading,
+        roadName: 'Bağdat Caddesi',
+        roadY: mapData.getRoadHeightAt(PROTOTYPE_CORRIDOR.spawnX, PROTOTYPE_CORRIDOR.spawnZ),
+      }
+    : spawnPos;
+
+  setInitialLoading(88, 'Sokak lambaları, ağaçlar ve park halindeki araçlar ekleniyor…');
   await nextFrame();
   const propsData = buildStreetProps({
     osmData,
     mapData,
     buildingColliders: buildingData.colliders,
     spawnPos,
+    terrain,
     scene,
   });
 
@@ -172,7 +228,16 @@ async function init() {
     domElement: canvas,
     mapData,
     buildingColliders: [...buildingData.colliders, ...(propsData.colliders || [])],
-    spawnPos,
+    spawnPos: initialSpawn,
+    terrain,
+  });
+
+  const qualityManager = createQualityManager({
+    renderer,
+    scene,
+    atmosphere,
+    prototypeGroup: prototypeData.group,
+    initialProfile: params.get('quality') || null,
   });
 
   const hud = createHud({
@@ -181,12 +246,30 @@ async function init() {
     boundaryRings,
   });
 
-  // Update metadata line with real parsed counts
+  // Update metadata line with real parsed counts & quality profile
   const metaEl = document.getElementById('hud-meta');
-  if (metaEl) {
+  const updateMetaText = () => {
+    if (!metaEl) return;
     const bCount = buildingData.stats?.extruded ?? osmData.buildings.length;
     const rCount = osmData.roads.length;
-    metaEl.textContent = `${bCount} bina · ${rCount} yol · Gün Batımı`;
+    metaEl.textContent = `${bCount} bina · ${rCount} yol · ${qualityManager.getProfile().label}`;
+  };
+  updateMetaText();
+
+  function jumpToPrototype() {
+    const road = mapData.getNearestRoad(PROTOTYPE_CORRIDOR.spawnX, PROTOTYPE_CORRIDOR.spawnZ, 60, true);
+    const px = road?.closestPoint?.x ?? PROTOTYPE_CORRIDOR.spawnX;
+    const pz = road?.closestPoint?.z ?? PROTOTYPE_CORRIDOR.spawnZ;
+    car.state.x = px;
+    car.state.z = pz;
+    car.state.y = mapData.getRoadHeightAt(px, pz);
+    car.state.heading = road?.segment ? Math.atan2(road.segment.dirX, -road.segment.dirZ) : PROTOTYPE_CORRIDOR.spawnHeading;
+    car.state.vx = 0;
+    car.state.vz = 0;
+    car.state.speed = 0;
+    car.state.speedKmh = 0;
+    car.state.streetName = road?.segment?.name || 'Bağdat Caddesi';
+    hud.showToast('Bağdat Caddesi 180 m Fotogerçekçi Prototip');
   }
 
   // Input state
@@ -247,6 +330,18 @@ async function init() {
           hud.toggleMinimap();
         }
         break;
+      case 'KeyQ':
+        if (isDown && !e.repeat) {
+          const p = qualityManager.cycleProfile();
+          updateMetaText();
+          hud.showToast(`Kalite: ${p.label}`);
+        }
+        break;
+      case 'KeyP':
+        if (isDown && !e.repeat) {
+          jumpToPrototype();
+        }
+        break;
       default:
         break;
     }
@@ -274,9 +369,15 @@ async function init() {
   // Expose debug/inspection handle
   const stats = {
     osm: osmData.stats,
+    terrain: { loaded: terrain.loaded, ...terrain.getSlopeStats() },
     buildings: buildingData.stats,
+    buildingHeightsExt: buildingHeightsExt?.stats || null,
+    pbrLoadedSets: `${pbrResult.loadedCount}/${pbrResult.totalSets}`,
+    prototype: prototypeData.stats,
     props: propsData.stats,
-    spawnPos,
+    quality: qualityManager.getProfile().id,
+    isSoftwareGl: qualityManager.isSoftwareGl,
+    spawnPos: initialSpawn,
   };
   window.__CITY_APP__ = {
     scene,
@@ -285,14 +386,24 @@ async function init() {
     atmosphere,
     mapData,
     osmData,
+    terrain,
     buildingData,
+    prototypeData,
+    qualityManager,
     propsData,
     car,
     hud,
     stats,
+    jumpToPrototype,
     setCameraMode: (idx) => {
       car.setCameraMode(idx);
       hud.showToast(`Kamera: ${car.getCameraModeLabel()}`);
+    },
+    setQuality: (id) => {
+      const p = qualityManager.setProfile(id);
+      updateMetaText();
+      hud.showToast(`Kalite: ${p.label}`);
+      return p;
     },
     resetCar: () => car.resetToNearestRoad(),
     setKeys: (partial) => Object.assign(keys, partial),
@@ -302,7 +413,8 @@ async function init() {
 
   // Warm up first frame before revealing scene
   car.update(0.016, keys);
-  atmosphere.update(car.getState().position, 0);
+  atmosphere.update(car.getState(), 0);
+  prototypeData.update(0);
   atmosphere.composer.render();
 
   hud.setLoadingProgress(100, 'Hazır!');
@@ -323,7 +435,9 @@ async function init() {
     car.update(dt, keys);
     const carState = car.getState();
 
-    atmosphere.update(carState.position, elapsed);
+    prototypeData.update(elapsed);
+    qualityManager.update(dt, camera.position);
+    atmosphere.update(carState, elapsed);
     atmosphere.composer.render();
 
     hud.update(carState, car.getCameraModeLabel());

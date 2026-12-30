@@ -1015,8 +1015,10 @@ export function buildStreetProps({
   mapData = {},
   buildingColliders = [],
   spawnPos = null,
+  terrain = null,
   scene = null,
 } = {}) {
+  const terrainY = (x, z) => (terrain?.loaded ? terrain.getTerrainHeight(x, z) : 0);
   const rand = seededRandom(hashString('haci-osman-street-props-v1'));
   const group = new THREE.Group();
   group.name = 'StreetPropsGroup';
@@ -1541,6 +1543,26 @@ export function buildStreetProps({
         signYieldTransforms.push(tf);
       }
     }
+  }
+
+  // Ground all instanced street props onto real Copernicus DEM terrain
+  if (terrain?.loaded) {
+    const liftAll = (arr) => {
+      for (let i = 0; i < arr.length; i++) {
+        arr[i].y += terrainY(arr[i].x, arr[i].z);
+      }
+    };
+    liftAll(lampTransforms);
+    liftAll(broadleafTransforms);
+    liftAll(cypressTransforms);
+    liftAll(bushTransforms);
+    liftAll(carTransforms);
+    liftAll(benchTransforms);
+    liftAll(binTransforms);
+    liftAll(signPoleTransforms);
+    liftAll(signStopTransforms);
+    liftAll(signYieldTransforms);
+    liftAll(signSpeedTransforms);
   }
 
   // -------------------------------------------------------------------------

@@ -10,6 +10,25 @@ export const MAP_CONFIG = {
   osmUrl: `${import.meta.env.BASE_URL}data/haci-osman.osm`,
   boundaryUrl: `${import.meta.env.BASE_URL}data/boundary.json`,
   facadesManifestUrl: `${import.meta.env.BASE_URL}data/facades_manifest.json`,
+  terrainMetaUrl: `${import.meta.env.BASE_URL}data/terrain_meta.json`,
+  buildingHeightsUrl: `${import.meta.env.BASE_URL}data/building_heights_ext.json`,
+};
+
+// Verified ~180 m Bağdat Caddesi (OSM way 191105270, secondary) prototype corridor
+// containing 3 clean, verified Panoramax facades:
+// way_1339017953 (x:-573..-594), way_1339017962 HLS YAPI (x:-670..-702), way_1339017878 (x:-728..-742)
+export const PROTOTYPE_CORRIDOR = {
+  name: 'Bağdat Caddesi Prototip (180 m)',
+  minX: -755,
+  maxX: -568,
+  minZ: -95,
+  maxZ: -25,
+  centerX: -662,
+  centerZ: -64,
+  spawnX: -655,
+  spawnZ: -68,
+  spawnHeading: Math.PI / 2, // East toward HLS YAPI / center
+  chunkSize: 250,
 };
 
 export const LAYERS = {

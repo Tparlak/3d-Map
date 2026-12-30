@@ -330,7 +330,9 @@ export function createAtmosphere(renderer, scene, camera) {
 
   return {
     composer,
+    bloomPass,
     sunLight,
+    fillLight,
     hemiLight,
     skyMesh,
     sunDirection,

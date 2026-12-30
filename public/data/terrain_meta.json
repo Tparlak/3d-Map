@@ -1,0 +1,190 @@
+{
+  "source": "Copernicus DEM GLO-30 (COP-DEM_GLO-30-DGED, TanDEM-X DSM)",
+  "sourceUrl": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N40_00_E029_00_DEM/Copernicus_DSM_COG_10_N40_00_E029_00_DEM.tif",
+  "resolutionM": 30,
+  "gridStepM": 25.0,
+  "verticalDatum": "EGM2008 geoid (meters)",
+  "verticalAccuracy": "~4 m absolute LE90, ~2 m relative (DSM includes trees/buildings)",
+  "dataDate": "2010-2015 (TanDEM-X acquisition, Copernicus 2021-2023 COG release)",
+  "license": "Copernicus Free & Open — © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA",
+  "limitations": [
+    "30 m DSM (Digital Surface Model), NOT cm-level survey DTM.",
+    "Tree canopies and dense urban blocks bias raw elevation upward; Gaussian smoothing mitigates street-level bumps.",
+    "D-100 underpass/tunnel (OSM ways 841022980 & 841022982) is represented via explicit road trench carving in terrain.js rather than 30 m DEM."
+  ],
+  "originLat": 40.7756993,
+  "originLon": 29.7462822,
+  "originRawAslM": 41.77,
+  "originSmoothAslM": 41.49,
+  "minX": -2200.0,
+  "maxX": 2800.0,
+  "minZ": -1800.0,
+  "maxZ": 1800.0,
+  "cols": 201,
+  "rows": 145,
+  "rawMinAslM": 0.0,
+  "rawMaxAslM": 399.36,
+  "relMinM": -41.49,
+  "relMaxM": 354.74,
+  "smoothing": {
+    "method": "gaussian_filter",
+    "sigmaCells": 1.15,
+    "sigmaMeters": 28.75,
+    "rmsAdjustmentM": 1.85,
+    "maxAdjustmentM": 11.66
+  },
+  "d100Underpass": {
+    "osmWays": [
+      "841022980",
+      "841022982"
+    ],
+    "xStart": -74.0,
+    "xEnd": -2.0,
+    "zCenter": 241.5,
+    "rampLenM": 75.0,
+    "depthM": 5.4,
+    "halfWidthM": 16.0,
+    "note": "Explicit gentle depression preserved for existing D-100 tunnel ways; surrounding DEM stays smooth."
+  },
+  "file": "data/terrain_heightmap.bin",
+  "format": "float32le",
+  "bytes": 116580,
+  "crossCheckEuDem25m": [
+    {
+      "label": "center_origin",
+      "x": 0.0,
+      "z": 0.0,
+      "lat": 40.775699,
+      "lon": 29.746282,
+      "copernicus_glo30_m": 41.77,
+      "eudem25m_m": 40.73,
+      "diff_m": 1.04
+    },
+    {
+      "label": "bagdat_proto_east",
+      "x": -575.0,
+      "z": -60.0,
+      "lat": 40.776238,
+      "lon": 29.739461,
+      "copernicus_glo30_m": 37.13,
+      "eudem25m_m": 35.0,
+      "diff_m": 2.13
+    },
+    {
+      "label": "bagdat_proto_mid",
+      "x": -665.0,
+      "z": -68.0,
+      "lat": 40.77631,
+      "lon": 29.738394,
+      "copernicus_glo30_m": 32.19,
+      "eudem25m_m": 34.66,
+      "diff_m": -2.47
+    },
+    {
+      "label": "bagdat_proto_west",
+      "x": -745.0,
+      "z": -76.0,
+      "lat": 40.776382,
+      "lon": 29.737445,
+      "copernicus_glo30_m": 36.14,
+      "eudem25m_m": 29.43,
+      "diff_m": 6.71
+    },
+    {
+      "label": "d100_tunnel_west",
+      "x": -74.0,
+      "z": 244.0,
+      "lat": 40.773507,
+      "lon": 29.745404,
+      "copernicus_glo30_m": 25.01,
+      "eudem25m_m": 26.2,
+      "diff_m": -1.19
+    },
+    {
+      "label": "d100_tunnel_east",
+      "x": -2.0,
+      "z": 240.0,
+      "lat": 40.773543,
+      "lon": 29.746258,
+      "copernicus_glo30_m": 24.32,
+      "eudem25m_m": 27.72,
+      "diff_m": -3.4
+    },
+    {
+      "label": "north_hill",
+      "x": 0.0,
+      "z": -800.0,
+      "lat": 40.782886,
+      "lon": 29.746282,
+      "copernicus_glo30_m": 152.39,
+      "eudem25m_m": 158.67,
+      "diff_m": -6.28
+    },
+    {
+      "label": "south_coast_dir",
+      "x": 0.0,
+      "z": 800.0,
+      "lat": 40.768513,
+      "lon": 29.746282,
+      "copernicus_glo30_m": 9.03,
+      "eudem25m_m": 6.71,
+      "diff_m": 2.32
+    }
+  ],
+  "prototypeCorridorSamples": [
+    {
+      "x": -760,
+      "z": -75.8,
+      "raw_asl_m": 38.13,
+      "smooth_rel_m": -6.76
+    },
+    {
+      "x": -735,
+      "z": -73.6,
+      "raw_asl_m": 34.56,
+      "smooth_rel_m": -7.68
+    },
+    {
+      "x": -710,
+      "z": -71.3,
+      "raw_asl_m": 32.61,
+      "smooth_rel_m": -8.45
+    },
+    {
+      "x": -685,
+      "z": -69.1,
+      "raw_asl_m": 32.6,
+      "smooth_rel_m": -8.87
+    },
+    {
+      "x": -660,
+      "z": -66.9,
+      "raw_asl_m": 32.05,
+      "smooth_rel_m": -8.9
+    },
+    {
+      "x": -635,
+      "z": -64.7,
+      "raw_asl_m": 32.3,
+      "smooth_rel_m": -8.44
+    },
+    {
+      "x": -610,
+      "z": -62.4,
+      "raw_asl_m": 33.99,
+      "smooth_rel_m": -7.55
+    },
+    {
+      "x": -585,
+      "z": -60.2,
+      "raw_asl_m": 36.34,
+      "smooth_rel_m": -6.64
+    },
+    {
+      "x": -560,
+      "z": -58.0,
+      "raw_asl_m": 36.52,
+      "smooth_rel_m": -6.08
+    }
+  ]
+}

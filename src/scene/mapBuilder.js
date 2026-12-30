@@ -111,10 +111,11 @@ function prepareTexture(tex) {
 }
 
 class GeometryAccumulator {
-  constructor() {
+  constructor(yOffsetFn = null) {
     this.positions = [];
     this.normals = [];
     this.uvs = [];
+    this.yOffsetFn = yOffsetFn;
   }
 
   get hasData() {
@@ -122,7 +123,8 @@ class GeometryAccumulator {
   }
 
   pushVertex(x, y, z, nx, ny, nz, u, v) {
-    this.positions.push(x, y, z);
+    const dy = this.yOffsetFn ? this.yOffsetFn(x, z) : 0;
+    this.positions.push(x, y + dy, z);
     this.normals.push(nx, ny, nz);
     this.uvs.push(u, v);
   }
@@ -258,7 +260,7 @@ class GeometryAccumulator {
  * Creates a normalized non-indexed horizontal polygon BufferGeometry from
  * outer & hole rings in world {x, z} coordinates, rotated onto the XZ plane with +Y normals.
  */
-function buildPolygonGeometry(outer, holes, y, uvScale = 12) {
+function buildPolygonGeometry(outer, holes, y, uvScale = 12, yOffsetFn = null) {
   if (!outer || outer.length < 3) return null;
 
   // Ensure outer ring is CCW in shape XY = (x, -z), which is CW in (x, z) -> signedArea2D < 0.
@@ -311,12 +313,18 @@ function buildPolygonGeometry(outer, holes, y, uvScale = 12) {
   const uvs = new Float32Array(pos.count * 2);
   const inv = 1 / uvScale;
   for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vz = pos.getZ(i);
+    if (yOffsetFn) {
+      pos.setY(i, pos.getY(i) + yOffsetFn(vx, vz));
+    }
     normals[i * 3] = 0;
     normals[i * 3 + 1] = 1;
     normals[i * 3 + 2] = 0;
-    uvs[i * 2] = pos.getX(i) * inv;
-    uvs[i * 2 + 1] = -pos.getZ(i) * inv;
+    uvs[i * 2] = vx * inv;
+    uvs[i * 2 + 1] = -vz * inv;
   }
+  pos.needsUpdate = true;
   nonIndexed.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   nonIndexed.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
 
@@ -455,14 +463,23 @@ function isOversizedPolygon(outer, maxSpan = 7500) {
  *   forward = (Math.sin(heading), 0, -Math.cos(heading))
  *   (0 = North / -Z, +PI/2 = East / +X, PI = South / +Z, -PI/2 = West / -X)
  */
-export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } = {}) {
+export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain = null, pbrSets = null, scene } = {}) {
   const group = new THREE.Group();
   group.name = 'MapLayers';
 
-  const texGrass = prepareTexture(textures.grass || null);
+  const terrainY = terrain?.loaded ? (x, z) => terrain.getTerrainHeight(x, z) : null;
+  const tunnelRoadY = terrain?.loaded
+    ? (x, z) => terrain.getTerrainHeight(x, z) + terrain.getD100TunnelOffset(x, z)
+    : null;
+
+  const pbrGrass = pbrSets?.grass || null;
+  const pbrAsphalt = pbrSets?.asphalt || null;
+  const pbrSidewalk = pbrSets?.sidewalk || null;
+
+  const texGrass = prepareTexture(pbrGrass?.map || textures.grass || null);
   const texPlaza = prepareTexture(textures.plaza || null);
-  const texAsphalt = prepareTexture(textures.asphalt || null);
-  const texSidewalk = prepareTexture(textures.sidewalk || null);
+  const texAsphalt = prepareTexture(pbrAsphalt?.map || textures.asphalt || null);
+  const texSidewalk = prepareTexture(pbrSidewalk?.map || textures.sidewalk || null);
   const texParking = prepareTexture(textures.parking || null);
 
   const areas = osmData?.areas || [];
@@ -471,33 +488,51 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
   const rings = boundaryRings || osmData?.boundaryRings || [];
 
   // ---------------------------------------------------------------------------
-  // 1. Wide outer sunset ground plane + soft distant horizon ring
+  // 1. Subdivided DEM terrain ground mesh + soft distant horizon skirt
   // ---------------------------------------------------------------------------
-  const groundGeom = new THREE.PlaneGeometry(9000, 9000, 1, 1);
+  const groundGeom = new THREE.PlaneGeometry(5200, 5200, terrainY ? 128 : 1, terrainY ? 128 : 1);
   groundGeom.rotateX(-Math.PI / 2);
+  groundGeom.translate(300, LAYERS.ground, 0);
+  if (terrainY) {
+    const gPos = groundGeom.attributes.position;
+    for (let i = 0; i < gPos.count; i++) {
+      const vx = gPos.getX(i);
+      const vz = gPos.getZ(i);
+      gPos.setY(i, LAYERS.ground + terrainY(vx, vz));
+    }
+    gPos.needsUpdate = true;
+    groundGeom.computeVertexNormals();
+  }
   const groundMat = new THREE.MeshStandardMaterial({
-    color: 0x574c42,
+    color: 0x6c6850,
     roughness: 0.97,
     metalness: 0.0,
   });
   const groundMesh = new THREE.Mesh(groundGeom, groundMat);
-  groundMesh.position.y = LAYERS.ground;
   groundMesh.receiveShadow = true;
   groundMesh.name = 'GroundPlane';
   group.add(groundMesh);
 
-  const horizonGeom = new THREE.RingGeometry(1650, 4450, 64, 1);
+  const horizonGeom = new THREE.RingGeometry(2350, 4800, 64, 1);
   horizonGeom.rotateX(-Math.PI / 2);
+  if (terrainY) {
+    const hPos = horizonGeom.attributes.position;
+    for (let i = 0; i < hPos.count; i++) {
+      hPos.setY(i, terrainY(hPos.getX(i), hPos.getZ(i)));
+    }
+    hPos.needsUpdate = true;
+    horizonGeom.computeVertexNormals();
+  }
   const horizonMat = new THREE.MeshStandardMaterial({
-    color: 0x4b3f36,
+    color: 0x50463c,
     roughness: 0.98,
     metalness: 0.0,
     transparent: true,
-    opacity: 0.65,
+    opacity: 0.72,
     depthWrite: false,
   });
   const horizonMesh = new THREE.Mesh(horizonGeom, horizonMat);
-  horizonMesh.position.y = LAYERS.ground + 0.004;
+  horizonMesh.position.y = LAYERS.ground - 0.15;
   horizonMesh.receiveShadow = true;
   horizonMesh.name = 'HorizonRing';
   group.add(horizonMesh);
@@ -555,7 +590,8 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
         items[i].area.outer,
         items[i].area.holes,
         LAYERS.landuseBase + style.yOffset + rankBias,
-        18
+        18,
+        terrainY
       );
       if (g) geoms.push(g);
     }
@@ -586,7 +622,8 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
         items[i].area.outer,
         items[i].area.holes,
         style.y + rankBias,
-        style.uvScale
+        style.uvScale,
+        terrainY
       );
       if (g) geoms.push(g);
     }
@@ -611,7 +648,10 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
     const mat = new THREE.MeshStandardMaterial({
       color: matColor,
       map: mapTex || null,
-      roughness: style.roughness,
+      normalMap: style.tex === 'grass' ? pbrGrass?.normalMap || null : null,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: style.tex === 'grass' ? pbrGrass?.roughnessMap || null : null,
+      roughness: style.tex === 'grass' && pbrGrass?.roughnessMap ? 1.0 : style.roughness,
       metalness: 0.0,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -628,7 +668,7 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
   // ---------------------------------------------------------------------------
   const waterGeoms = [];
   const poolGeoms = [];
-  const streamAcc = new GeometryAccumulator();
+  const streamAcc = new GeometryAccumulator(terrainY);
 
   for (let i = 0; i < waters.length; i++) {
     const w = waters[i];
@@ -662,7 +702,7 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
       streamAcc.addDiscUp(last.x, last.z, hw, y, 8, 8);
     } else if (w.outer && w.outer.length >= 3 && !isOversizedPolygon(w.outer)) {
       const y = w.isPool ? LAYERS.water + 0.008 : LAYERS.water;
-      const g = buildPolygonGeometry(w.outer, w.holes || [], y, 10);
+      const g = buildPolygonGeometry(w.outer, w.holes || [], y, 10, terrainY);
       if (g) {
         if (w.isPool) poolGeoms.push(g);
         else waterGeoms.push(g);
@@ -720,14 +760,14 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
   // Sort ascending by priority so lower-priority roads emit first (visual ordering helper).
   const sortedRoads = roads.slice().sort((a, b) => a.priority - b.priority);
 
-  const getRoadAcc = (road) => {
+  const getRoadAcc = (road, isTunnel = false) => {
     const isAsphalt = ASPHALT_ROAD_TYPES.has(road.type);
     const isStone = road.type === 'pedestrian' || road.type === 'footway' || road.type === 'steps';
     const matKind = isAsphalt ? 'asphalt' : isStone ? 'stone' : 'plain';
-    const key = `${matKind}:${road.color}`;
+    const key = `${matKind}:${road.color}${isTunnel ? ':tunnel' : ''}`;
     let entry = roadAccumulators.get(key);
     if (!entry) {
-      entry = { matKind, color: road.color, acc: new GeometryAccumulator() };
+      entry = { matKind, color: road.color, acc: new GeometryAccumulator(isTunnel ? tunnelRoadY : terrainY) };
       roadAccumulators.set(key, entry);
     }
     return entry.acc;
@@ -769,7 +809,8 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
     const capSegs = road.width >= 6.5 ? 12 : road.width >= 4.0 ? 10 : 8;
     const uvScale = ASPHALT_ROAD_TYPES.has(road.type) ? 4.5 : 3.5;
 
-    const acc = getRoadAcc(road);
+    const isD100Tunnel = /841022980|841022982/.test(String(road.id || ''));
+    const acc = getRoadAcc(road, isD100Tunnel);
     if (road.drivable) {
       drivableRoads.push({
         id: road.id,
@@ -779,6 +820,7 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
         lanes: road.lanes,
         oneway: road.oneway,
         layer: roadY,
+        isD100Tunnel,
         points: pts,
       });
     }
@@ -798,19 +840,28 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
       const rx = -dirZ * hw;
       const rz = dirX * hw;
 
-      const u0 = -hw / uvScale;
-      const u1 = hw / uvScale;
-      const v0 = runningDist / uvScale;
-      const v1 = (runningDist + len) / uvScale;
-
-      acc.addQuadUp(
-        a.x - rx, a.z - rz,
-        a.x + rx, a.z + rz,
-        b.x + rx, b.z + rz,
-        b.x - rx, b.z - rz,
-        roadY,
-        u0, v0, u1, v1
-      );
+      // Subdivide long road segments so quads smoothly follow curved DEM terrain slopes
+      const subSteps = terrainY && len > 16 ? Math.ceil(len / 14) : 1;
+      for (let s = 0; s < subSteps; s++) {
+        const t0 = s / subSteps;
+        const t1 = (s + 1) / subSteps;
+        const ax = a.x + dx * t0;
+        const az = a.z + dz * t0;
+        const bx = a.x + dx * t1;
+        const bz = a.z + dz * t1;
+        const u0 = -hw / uvScale;
+        const u1 = hw / uvScale;
+        const v0 = (runningDist + len * t0) / uvScale;
+        const v1 = (runningDist + len * t1) / uvScale;
+        acc.addQuadUp(
+          ax - rx, az - rz,
+          ax + rx, az + rz,
+          bx + rx, bz + rz,
+          bx - rx, bz - rz,
+          roadY,
+          u0, v0, u1, v1
+        );
+      }
       acc.addDiscUp(a.x, a.z, hw, roadY, capSegs, uvScale);
 
       const segRecord = {
@@ -863,12 +914,16 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
       roughness = 0.88;
     }
     // Avoid multiplying dark asphalt texture by dark ROAD_STYLES hex color (previously caused near-black roads)
-    const roadColor = mapTex ? new THREE.Color(entry.matKind === 'asphalt' ? 0xd2cec8 : 0xeae4da) : new THREE.Color(entry.color);
+    const roadColor = mapTex ? new THREE.Color(entry.matKind === 'asphalt' ? 0xdcd8d2 : 0xeae4da) : new THREE.Color(entry.color);
+    const useAsphaltPbr = entry.matKind === 'asphalt' && pbrAsphalt;
     const mat = new THREE.MeshStandardMaterial({
       color: roadColor,
       map: mapTex || null,
-      roughness,
-      metalness: entry.matKind === 'asphalt' ? 0.03 : 0.02,
+      normalMap: useAsphaltPbr ? pbrAsphalt.normalMap || null : null,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: useAsphaltPbr ? pbrAsphalt.roughnessMap || null : null,
+      roughness: useAsphaltPbr && pbrAsphalt.roughnessMap ? 0.96 : roughness,
+      metalness: entry.matKind === 'asphalt' ? 0.04 : 0.02,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -886,8 +941,8 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
   // ---------------------------------------------------------------------------
   // 5. Raised sidewalks & curbs (subdivided & clipped at intersecting roads)
   // ---------------------------------------------------------------------------
-  const sidewalkTopAcc = new GeometryAccumulator();
-  const curbFaceAcc = new GeometryAccumulator();
+  const sidewalkTopAcc = new GeometryAccumulator(terrainY);
+  const curbFaceAcc = new GeometryAccumulator(terrainY);
   const curbEdges = [];
   const sidewalkY = LAYERS.sidewalk;
   const curbBottomY = LAYERS.curbBottom;
@@ -993,7 +1048,10 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
     const swMat = new THREE.MeshStandardMaterial({
       color: texSidewalk || texPlaza ? 0xebe6de : 0xb5aba0,
       map: texSidewalk || texPlaza || null,
-      roughness: 0.84,
+      normalMap: pbrSidewalk?.normalMap || null,
+      normalScale: new THREE.Vector2(0.38, 0.38),
+      roughnessMap: pbrSidewalk?.roughnessMap || null,
+      roughness: pbrSidewalk?.roughnessMap ? 0.95 : 0.84,
       metalness: 0.02,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -1020,8 +1078,8 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
   // ---------------------------------------------------------------------------
   // 6. Lane markings (dashed center lines, double yellow on trunks, edge lines)
   // ---------------------------------------------------------------------------
-  const whiteMarkAcc = new GeometryAccumulator();
-  const yellowMarkAcc = new GeometryAccumulator();
+  const whiteMarkAcc = new GeometryAccumulator(terrainY);
+  const yellowMarkAcc = new GeometryAccumulator(terrainY);
 
   const emitLineStrip = (acc, seg, lateralOffset, lineWidth, y, isDashed) => {
     const hw = lineWidth * 0.5;
@@ -1096,7 +1154,7 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
   // ---------------------------------------------------------------------------
   const crosswalkPositions = [];
   const placedJunctions = [];
-  const crosswalkAcc = new GeometryAccumulator();
+  const crosswalkAcc = new GeometryAccumulator(terrainY);
 
   for (const entry of junctionBuckets.values()) {
     if (entry.roadIds.size < 2) continue;
@@ -1241,8 +1299,8 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
   // 8. Neighborhood boundary glowing golden amber ribbon
   // ---------------------------------------------------------------------------
   if (Array.isArray(rings) && rings.length > 0) {
-    const coreAcc = new GeometryAccumulator();
-    const haloAcc = new GeometryAccumulator();
+    const coreAcc = new GeometryAccumulator(terrainY);
+    const haloAcc = new GeometryAccumulator(terrainY);
     const coreHalfW = 0.9;
     const haloHalfW = 2.6;
     const yCore = LAYERS.boundaryLine;
@@ -1367,15 +1425,19 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
   function getRoadHeightAt(x, z) {
     const candidates = allRoadsGrid.queryRadius(x, z, 18);
     let topY = -Infinity;
+    let isTunnel = false;
     for (let i = 0; i < candidates.length; i++) {
       const seg = roadSegments[candidates[i]];
       const hw = seg.width * 0.5 + 0.05;
       const { distSq } = distToSegmentSq(x, z, seg);
       if (distSq <= hw * hw && seg.layer > topY) {
         topY = seg.layer;
+        isTunnel = /841022980|841022982/.test(String(seg.roadId || ''));
       }
     }
-    return topY > -Infinity ? topY : LAYERS.ground;
+    const base = topY > -Infinity ? topY : LAYERS.ground;
+    if (!terrainY) return base;
+    return base + terrainY(x, z) + (isTunnel ? terrain.getD100TunnelOffset(x, z) : 0);
   }
 
   /**
@@ -1440,13 +1502,15 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, scene } 
       };
     }
 
+    const sx = (bestSeg.a.x + bestSeg.b.x) * 0.5;
+    const sz = (bestSeg.a.z + bestSeg.b.z) * 0.5;
     return {
-      x: (bestSeg.a.x + bestSeg.b.x) * 0.5,
-      z: (bestSeg.a.z + bestSeg.b.z) * 0.5,
+      x: sx,
+      z: sz,
       heading: Math.atan2(bestSeg.dirX, -bestSeg.dirZ),
       roadName: bestSeg.name || '',
       roadWidth: bestSeg.width,
-      roadY: bestSeg.layer,
+      roadY: bestSeg.layer + (terrainY ? terrainY(sx, sz) : 0),
     };
   }
 

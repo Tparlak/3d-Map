@@ -769,6 +769,7 @@ export function createCar({
   mapData,
   buildingColliders = [],
   spawnPos = null,
+  terrain = null,
 }) {
   const disposables = {
     geometries: [],
@@ -830,7 +831,10 @@ export function createCar({
     accelSmoothed: 0,
     latAccelSmoothed: 0,
     vibPhase: 0,
+    terrainPitch: 0,
+    terrainRoll: 0,
   };
+  const _slopeNormal = new THREE.Vector3(0, 1, 0);
 
   // Camera & OrbitControls setup
   const orbitControls = domElement ? new OrbitControls(camera, domElement) : null;
@@ -861,9 +865,12 @@ export function createCar({
 
   function applyWorldTransform() {
     carRoot.position.set(state.x, state.y, state.z);
+    carRoot.rotation.order = 'YXZ';
     // In Three.js (+Y up), local -Z points to (-sin(rotY), 0, -cos(rotY)).
     // Setting rotY = -heading aligns local -Z with (sin(heading), 0, -cos(heading)).
     carRoot.rotation.y = -state.heading;
+    carRoot.rotation.x = state.terrainPitch || 0;
+    carRoot.rotation.z = state.terrainRoll || 0;
 
     bodyGroup.rotation.x = state.pitch;
     bodyGroup.rotation.z = state.roll;
@@ -1232,6 +1239,19 @@ export function createCar({
 
     state.pitch += (targetPitch - state.pitch) * (1 - Math.exp(-9.0 * dt));
     state.roll += (targetRoll - state.roll) * (1 - Math.exp(-9.0 * dt));
+
+    // Align chassis gently to Copernicus DEM terrain slope
+    if (terrain?.loaded) {
+      terrain.getTerrainNormal(state.x, state.z, _slopeNormal);
+      // Forward slope along (nfx, nfz) & lateral slope along (nrx, nrz)
+      const fwdDot = _slopeNormal.x * nfx + _slopeNormal.z * nfz;
+      const rightDot = _slopeNormal.x * nrx + _slopeNormal.z * nrz;
+      const tPitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(fwdDot, -0.45, 0.45)), -0.32, 0.32);
+      const tRoll = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(-rightDot, -0.45, 0.45)), -0.25, 0.25);
+      const slopeAlpha = 1 - Math.exp(-6.5 * dt);
+      state.terrainPitch += (tPitch - state.terrainPitch) * slopeAlpha;
+      state.terrainRoll += (tRoll - state.terrainRoll) * slopeAlpha;
+    }
 
     // Gentle engine / road micro-vibration
     state.vibPhase += dt * (10 + Math.abs(postForward) * 1.15);

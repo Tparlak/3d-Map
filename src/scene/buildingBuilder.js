@@ -191,48 +191,73 @@ function isConvexCCW(outer) {
   return true;
 }
 
-// Height determination hierarchy for Turkish Körfez neighborhood
-function computeBuildingHeight(b, area, rand, realFacadeHeights) {
+// Height determination hierarchy for Turkish Körfez neighborhood:
+// 1) OSM explicit height -> 2) OSM building:levels -> 3) Overture external height/floors
+// 4) Panoramax measured height -> 5) realistic Körfez heuristic fallback
+function computeBuildingHeightWithSource(b, area, rand, realFacadeHeights, extHeightsMap) {
   const tags = b.tags || {};
   const bType = String(tags.building || 'yes').toLowerCase();
 
   // 1) Explicit OSM height tag
   const explicitH = parseMetricNumber(tags.height);
   if (explicitH !== null) {
-    return THREE.MathUtils.clamp(explicitH, MIN_BUILDING_HEIGHT, MAX_BUILDING_HEIGHT);
+    return {
+      height: THREE.MathUtils.clamp(explicitH, MIN_BUILDING_HEIGHT, MAX_BUILDING_HEIGHT),
+      source: 'osm_height',
+      confidence: 'high',
+    };
   }
 
   // 2) Explicit OSM building:levels tag
   const levels = parseMetricNumber(tags['building:levels']);
   if (levels !== null) {
     const h = levels * 3.2 + 0.8 + 0.4; // 0.4m parapet/base payı
-    return THREE.MathUtils.clamp(h, MIN_BUILDING_HEIGHT, MAX_BUILDING_HEIGHT);
+    return {
+      height: THREE.MathUtils.clamp(h, MIN_BUILDING_HEIGHT, MAX_BUILDING_HEIGHT),
+      source: 'osm_levels',
+      confidence: 'high',
+    };
   }
 
-  // 2.5) Real facade height measured from Panoramax imagery (only when OSM tags are absent)
+  // 2.3) External Overture Maps building height/floors (only if non-OSM external source added it)
+  const extRec = b.id && extHeightsMap ? extHeightsMap[b.id] : null;
+  if (extRec && (extRec.source === 'overture_height' || extRec.source === 'overture_floors') && Number.isFinite(extRec.height) && extRec.height > 0) {
+    return {
+      height: THREE.MathUtils.clamp(extRec.height, MIN_BUILDING_HEIGHT, MAX_BUILDING_HEIGHT),
+      source: extRec.source,
+      confidence: extRec.confidence || 'medium',
+    };
+  }
+
+  // 2.5) Real facade height measured from Panoramax imagery (only when OSM/Overture tags are absent)
   const measuredH = b.id && realFacadeHeights ? realFacadeHeights[b.id] : null;
   if (Number.isFinite(measuredH) && measuredH > 0) {
-    return THREE.MathUtils.clamp(measuredH, MIN_BUILDING_HEIGHT, MAX_BUILDING_HEIGHT);
+    return {
+      height: THREE.MathUtils.clamp(measuredH, MIN_BUILDING_HEIGHT, MAX_BUILDING_HEIGHT),
+      source: 'panoramax_measured',
+      confidence: 'high',
+    };
   }
 
   // 3) Realistic Turkish Körfez neighborhood heuristics
+  const res = (h) => ({ height: h, source: 'heuristic', confidence: 'low' });
   if (b.isMosque || bType === 'mosque') {
-    return 8.5 + rand() * 3.2; // 8.5–11.7m prayer hall (drum/dome/minarets sit above)
+    return res(8.5 + rand() * 3.2); // 8.5–11.7m prayer hall (drum/dome/minarets sit above)
   }
   if (bType === 'apartments' || bType === 'residential') {
     if (area > 180) {
       const floors = 3 + Math.floor(rand() * 4); // 3–6 floors
-      return floors * 3.15 + 0.8 + rand() * 0.6;
+      return res(floors * 3.15 + 0.8 + rand() * 0.6);
     }
     const floors = 2 + Math.floor(rand() * 3); // 2–4 floors
-    return floors * 3.1 + 0.7 + rand() * 0.6;
+    return res(floors * 3.1 + 0.7 + rand() * 0.6);
   }
   if (bType === 'house' || bType === 'detached' || bType === 'semidetached_house') {
-    return 5.2 + rand() * 4.5; // 1.5–3 floors
+    return res(5.2 + rand() * 4.5); // 1.5–3 floors
   }
   if (bType === 'commercial' || bType === 'retail' || bType === 'office') {
     const floors = 2 + Math.floor(rand() * 4); // 2–5 floors
-    return Math.min(17.0, floors * 3.2 + 0.8 + rand() * 0.6);
+    return res(Math.min(17.0, floors * 3.2 + 0.8 + rand() * 0.6));
   }
   if (
     bType === 'school' ||
@@ -243,10 +268,10 @@ function computeBuildingHeight(b, area, rand, realFacadeHeights) {
     bType === 'civic'
   ) {
     const floors = 2 + Math.floor(rand() * 3); // 2–4 floors
-    return 8.0 + (floors - 2) * 2.8 + rand() * 0.8;
+    return res(8.0 + (floors - 2) * 2.8 + rand() * 0.8);
   }
   if (bType === 'industrial' || bType === 'warehouse' || bType === 'factory') {
-    return 5.2 + rand() * 4.8; // 1–2 tall bays
+    return res(5.2 + rand() * 4.8); // 1–2 tall bays
   }
   if (
     bType === 'garage' ||
@@ -257,21 +282,21 @@ function computeBuildingHeight(b, area, rand, realFacadeHeights) {
     bType === 'kiosk' ||
     bType === 'service'
   ) {
-    return 2.8 + rand() * 1.4;
+    return res(2.8 + rand() * 1.4);
   }
 
   // Generic `yes` based on footprint area
   if (area < 60) {
-    return 3.5 + rand() * 3.5; // 3.5–7.0m
+    return res(3.5 + rand() * 3.5); // 3.5–7.0m
   }
   if (area <= 150) {
-    return 6.5 + rand() * 6.5; // 6.5–13.0m
+    return res(6.5 + rand() * 6.5); // 6.5–13.0m
   }
   // Larger residential/mixed block (> 150 m²), with occasional 6-story block
   if (rand() < 0.16) {
-    return 18.2 + rand() * 2.2; // 6-story block
+    return res(18.2 + rand() * 2.2); // 6-story block
   }
-  return 10.0 + rand() * 8.5; // 10.0–18.5m
+  return res(10.0 + rand() * 8.5); // 10.0–18.5m
 }
 
 // Fast triangle-array builder so we don't allocate thousands of tiny BufferGeometries per wall
@@ -885,22 +910,37 @@ function findMatchingFacadeEdge(candidates, usedIndices, ax, az, bx, bz) {
   return { edge: candidates[bestIdx], reversed: bestReversed };
 }
 
-export function buildBuildings({ osmData, textures, realFacades = null, scene }) {
+export function buildBuildings({
+  osmData,
+  textures,
+  realFacades = null,
+  terrain = null,
+  buildingHeightsExt = null,
+  pbrSets = null,
+  prototypeCorridor = null,
+  scene,
+}) {
   const group = new THREE.Group();
   group.name = 'buildings';
 
+  const terrainY = terrain?.loaded ? (x, z) => terrain.getTerrainHeight(x, z) : () => 0;
   const rawBuildings = Array.isArray(osmData?.buildings) ? osmData.buildings : [];
   const realFacadeEdges = realFacades?.edges || null;
   const realFacadeHeights = realFacades?.buildingHeights || null;
   const realFacadeTextures = Array.isArray(realFacades?.textures) ? realFacades.textures : [];
+  const extHeightsMap = buildingHeightsExt?.buildings || null;
+  const pbrRoof = pbrSets?.roof_tile || null;
 
   // Shared materials for roofs, architectural details, rooftop props, and mosques
   const roofTileMat = new THREE.MeshStandardMaterial({
     name: 'roof_kiremit',
-    map: textures.roofTile.map,
-    roughnessMap: textures.roofTile.roughnessMap,
-    roughness: 1.0,
-    metalness: 0.03,
+    color: pbrRoof?.map ? 0xffdfc8 : 0xffffff,
+    map: pbrRoof?.map || textures.roofTile.map,
+    normalMap: pbrRoof?.normalMap || null,
+    normalScale: new THREE.Vector2(0.5, 0.5),
+    roughnessMap: pbrRoof?.roughnessMap || textures.roofTile.roughnessMap,
+    roughness: 0.92,
+    metalness: 0.02,
   });
   const roofFlatMat = new THREE.MeshStandardMaterial({
     name: 'roof_flat_concrete',
@@ -1026,6 +1066,14 @@ export function buildBuildings({ osmData, textures, realFacades = null, scene })
     realFacadeBuildings: 0,
     realFacadeWalls: 0,
     drawCalls: 0,
+    heightSources: {
+      osm_height: 0,
+      osm_levels: 0,
+      overture_height: 0,
+      overture_floors: 0,
+      panoramax_measured: 0,
+      heuristic: 0,
+    },
   };
 
   for (let idx = 0; idx < rawBuildings.length; idx++) {
@@ -1054,14 +1102,34 @@ export function buildBuildings({ osmData, textures, realFacades = null, scene })
     const bType = String(tags.building || 'yes').toLowerCase();
     const isMosque = Boolean(b.isMosque || bType === 'mosque');
     const rand = seededRandom(hashString(`bld_${b.id ?? idx}`));
-    const height = computeBuildingHeight(b, area, rand, realFacadeHeights);
+    const hInfo = computeBuildingHeightWithSource(b, area, rand, realFacadeHeights, extHeightsMap);
+    const height = hInfo.height;
+    stats.heightSources[hInfo.source] = (stats.heightSources[hInfo.source] || 0) + 1;
     const bounds = computeBounds(outer);
     const centroid = polygonCentroid(outer);
-    const baseY = LAYERS.buildingBase;
-    const roofY = baseY + height;
+    const centerElev = terrainY(centroid.x, centroid.z);
+    let minCornerElev = centerElev;
+    let maxCornerElev = centerElev;
+    if (terrain?.loaded) {
+      for (let ci = 0; ci < outer.length; ci++) {
+        const ce = terrainY(outer[ci].x, outer[ci].z);
+        if (ce < minCornerElev) minCornerElev = ce;
+        if (ce > maxCornerElev) maxCornerElev = ce;
+      }
+    }
+    const streetGradeY = centerElev + LAYERS.buildingBase;
+    const baseY = terrain?.loaded ? minCornerElev - 0.9 : LAYERS.buildingBase;
+    const roofY = streetGradeY + height;
+    const inPrototype =
+      prototypeCorridor &&
+      centroid.x >= prototypeCorridor.minX &&
+      centroid.x <= prototypeCorridor.maxX &&
+      centroid.z >= prototypeCorridor.minZ &&
+      centroid.z <= prototypeCorridor.maxZ;
     const obb = computeOBB(outer);
     const candidateEdges = !isMosque && realFacadeEdges && b.id ? realFacadeEdges[b.id] : null;
     const usedFacadeEdgeIndices = candidateEdges ? new Set() : null;
+    const realEdgeSegments = [];
     let buildingHasRealFacade = false;
 
     // Choose style deterministically
@@ -1121,10 +1189,18 @@ export function buildBuildings({ osmData, textures, realFacades = null, scene })
             if (realBucket) {
               const u0 = match.reversed ? match.edge.u1 : match.edge.u0;
               const u1 = match.reversed ? match.edge.u0 : match.edge.u1;
+              const photoBaseY = terrain?.loaded
+                ? Math.min(terrainY(a.x, a.z), terrainY(c.x, c.z)) + LAYERS.buildingBase - 0.25
+                : baseY;
               realBucket.builder.addQuadWall(
-                a.x, a.z, c.x, c.z, baseY, roofY,
+                a.x, a.z, c.x, c.z, photoBaseY, roofY,
                 u0, u1, match.edge.v0, match.edge.v1
               );
+              // Add subtle foundation skirt under real photo wall on slopes so nothing floats
+              if (terrain?.loaded && photoBaseY > baseY + 0.05) {
+                concreteTrimBucket.builder.addQuadWall(a.x, a.z, c.x, c.z, baseY, photoBaseY, 0, edgeLen / 4, 0, 1);
+              }
+              realEdgeSegments.push({ ax: a.x, az: a.z, bx: c.x, bz: c.z });
               buildingHasRealFacade = true;
               stats.realFacadeWalls++;
               continue; // No procedural storefront, signs, or protruding balconies on photo wall
@@ -1133,20 +1209,20 @@ export function buildBuildings({ osmData, textures, realFacades = null, scene })
         }
 
         if (hasStorefront && !isHole) {
-          const splitY = baseY + STOREFRONT_HEIGHT;
+          const splitY = streetGradeY + STOREFRONT_HEIGHT;
           storefrontBuckets[storeIdx].builder.addQuadWall(
             a.x, a.z, c.x, c.z, baseY, splitY,
-            0, edgeLen / storeStyle.tileWidth, 0, 1.0
+            0, edgeLen / storeStyle.tileWidth, 0, (splitY - baseY) / STOREFRONT_HEIGHT
           );
           facadeBuckets[styleIdx].builder.addQuadWall(
             a.x, a.z, c.x, c.z, splitY, roofY,
             0, edgeLen / style.tileWidth, 0, (roofY - splitY) / style.tileHeight
           );
         } else if (useGroundPlinth && !isHole) {
-          const splitY = baseY + GROUND_PLINTH_HEIGHT;
+          const splitY = streetGradeY + GROUND_PLINTH_HEIGHT;
           groundBuckets[styleIdx].builder.addQuadWall(
             a.x, a.z, c.x, c.z, baseY, splitY,
-            0, edgeLen / style.tileWidth, 0, 1.0
+            0, edgeLen / style.tileWidth, 0, (splitY - baseY) / GROUND_PLINTH_HEIGHT
           );
           facadeBuckets[styleIdx].builder.addQuadWall(
             a.x, a.z, c.x, c.z, splitY, roofY,
@@ -1155,15 +1231,15 @@ export function buildBuildings({ osmData, textures, realFacades = null, scene })
         } else {
           facadeBuckets[styleIdx].builder.addQuadWall(
             a.x, a.z, c.x, c.z, baseY, roofY,
-            0, edgeLen / style.tileWidth, 0, height / style.tileHeight
+            0, edgeLen / style.tileWidth, 0, (roofY - baseY) / style.tileHeight
           );
         }
 
-        // Protruding balconies on eligible long facades of multi-story apartment buildings
-        if (!isMosque && !isHole && !isServiceSmall && height >= 9.0 && edgeLen >= 6.2 && rand() < 0.42) {
+        // Protruding balconies on eligible long facades (skip inside prototype corridor where PBR prototype places higher-detail balconies)
+        if (!inPrototype && !isMosque && !isHole && !isServiceSmall && height >= 9.0 && edgeLen >= 6.2 && rand() < 0.42) {
           const balW = Math.min(3.4, edgeLen * 0.44);
           const balD = 0.92;
-          const startFloorY = hasStorefront ? baseY + STOREFRONT_HEIGHT : baseY + GROUND_PLINTH_HEIGHT;
+          const startFloorY = hasStorefront ? streetGradeY + STOREFRONT_HEIGHT : streetGradeY + GROUND_PLINTH_HEIGHT;
           const floorStep = 3.2;
           for (let fy = startFloorY + 0.15; fy + 2.4 < roofY; fy += floorStep) {
             if (addBalconyOnEdge(a, c, fy, balW, balD, concreteTrimBucket.builder, balconyRailBucket.builder)) {
@@ -1323,11 +1399,22 @@ export function buildBuildings({ osmData, textures, realFacades = null, scene })
       name: tags.name || tags['name:tr'] || null,
       type: bType,
       height,
+      heightSource: hInfo.source,
+      confidence: hInfo.confidence,
       roofType,
       area,
       isMosque,
       cx: centroid.x,
       cz: centroid.z,
+      baseY,
+      streetGradeY,
+      roofY,
+      outer,
+      holes,
+      hasStorefront,
+      hasRealFacade: buildingHasRealFacade,
+      realEdgeSegments,
+      inPrototype: Boolean(inPrototype),
     });
 
     stats.extruded++;
