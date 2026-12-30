@@ -7,8 +7,8 @@ export const MAP_CONFIG = {
   province: 'Kocaeli',
   originLat: 40.7756993,
   originLon: 29.7462822,
-  osmUrl: '/data/haci-osman.osm',
-  boundaryUrl: '/data/boundary.json',
+  osmUrl: `${import.meta.env.BASE_URL}data/haci-osman.osm`,
+  boundaryUrl: `${import.meta.env.BASE_URL}data/boundary.json`,
 };
 
 export const LAYERS = {
