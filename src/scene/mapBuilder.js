@@ -103,9 +103,11 @@ const SPAWN_EXCLUDED_TYPES = new Set([
 
 function prepareTexture(tex) {
   if (!tex) return null;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  return tex;
+  const resolved = tex.isTexture ? tex : tex.map || null;
+  if (!resolved) return null;
+  resolved.wrapS = THREE.RepeatWrapping;
+  resolved.wrapT = THREE.RepeatWrapping;
+  return resolved;
 }
 
 class GeometryAccumulator {

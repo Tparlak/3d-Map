@@ -1186,7 +1186,7 @@ export function buildBuildings({ osmData, textures, scene }) {
             const sz = bounds.minZ + bounds.depth * (0.25 + rand() * 0.5);
             if (isPointInsideBuilding(sx, sz, outer, holes, 1.8)) {
               const yaw = (rand() - 0.5) * 0.35; // mostly south-facing
-              addSolarWaterHeater(sx, roofY, sz, yaw, solarPanelBucket, solarTankBucket, solarFrameBucket);
+              addSolarWaterHeater(sx, roofY, sz, yaw, solarPanelBucket, solarTankBucket, solarFrameBucket.builder);
               stats.rooftopProps++;
             }
           }

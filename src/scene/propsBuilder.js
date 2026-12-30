@@ -214,7 +214,9 @@ class BuildingSpatialIndex {
       if (!poly) return null;
       return { poly, ...computeBBox(poly) };
     }
-    const poly = normalizePolygon(raw.polygon || raw.poly || raw.points || raw.footprint);
+    const poly = normalizePolygon(
+      raw.outer || raw.polygon || raw.poly || raw.points || raw.footprint
+    );
     const bbox = raw.bbox || (raw.min && raw.max
       ? { minX: raw.min.x, maxX: raw.max.x, minZ: raw.min.z, maxZ: raw.max.z }
       : null);

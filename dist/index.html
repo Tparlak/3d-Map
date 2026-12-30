@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hacı Osman Mahallesi 3D — Körfez, Kocaeli</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d2549'/%3E%3Ccircle cx='16' cy='21' r='8' fill='%23f4a261'/%3E%3Cpath d='M5 21h22v6H5z' fill='%232e1d1c'/%3E%3C/svg%3E"
+    />
+    <meta
+      name="description"
+      content="Kocaeli Körfez Hacı Osman Mahallesi'nin gerçek OpenStreetMap verisiyle oluşturulmuş, etkileşimli, sürülebilir ve gün batımı atmosferli 3D şehir haritası."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module" crossorigin src="/assets/index-Datj_PKZ.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-BGgtgC7e.css">
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene-canvas" aria-label="Hacı Osman Mahallesi 3D Şehir Sahnesi"></canvas>
+
+      <div id="loading-screen" role="status" aria-live="polite">
+        <div class="loading-backdrop"></div>
+        <div class="loading-content">
+          <div class="loading-eyebrow">Körfez, Kocaeli · OpenStreetMap</div>
+          <h1 class="loading-title">Hacı Osman Mahallesi</h1>
+          <div class="loading-bar-track">
+            <div class="loading-bar-fill" id="loading-bar-fill"></div>
+          </div>
+          <div class="loading-status" id="loading-status">Harita verileri hazırlanıyor…</div>
+        </div>
+      </div>
+
+      <div id="hud" class="hud-hidden" aria-hidden="true">
+        <header class="hud-top-left">
+          <div class="hud-location-kicker">Körfez · Kocaeli</div>
+          <div class="hud-street-name" id="hud-street-name">Hacı Osman Mahallesi</div>
+          <div class="hud-neighborhood-meta" id="hud-meta">Gün Batımı · 3D Sürüş</div>
+        </header>
+
+        <div class="hud-top-right">
+          <div class="hud-camera-chip" id="hud-camera-mode">Takip Kamerası</div>
+          <div class="hud-minimap-wrap" id="minimap-wrap">
+            <canvas id="minimap-canvas" width="200" height="200"></canvas>
+            <div class="minimap-north">K</div>
+          </div>
+        </div>
+
+        <footer class="hud-bottom-left">
+          <div class="hud-keys-grid">
+            <div class="key-item"><kbd>W</kbd><kbd>S</kbd><span>Gaz / Fren</span></div>
+            <div class="key-item"><kbd>A</kbd><kbd>D</kbd><span>Direksiyon</span></div>
+            <div class="key-item"><kbd>Space</kbd><span>El Freni</span></div>
+            <div class="key-item"><kbd>C</kbd><span>Kamera</span></div>
+            <div class="key-item"><kbd>R</kbd><span>Sıfırla</span></div>
+            <div class="key-item"><kbd>M</kbd><span>Harita</span></div>
+          </div>
+        </footer>
+
+        <div class="hud-bottom-right">
+          <div class="speedometer">
+            <div class="speed-value-row">
+              <span class="speed-value" id="hud-speed">0</span>
+              <span class="speed-unit">km/s</span>
+            </div>
+            <div class="speed-meta-row">
+              <span class="gear-badge" id="hud-gear">N</span>
+              <span class="brake-indicator" id="hud-brake">FREN</span>
+              <div class="speed-bar-track">
+                <div class="speed-bar-fill" id="hud-speed-bar"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-toast" id="hud-toast"></div>
+      </div>
+    </div>
+
+  </body>
+</html>

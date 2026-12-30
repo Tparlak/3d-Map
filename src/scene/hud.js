@@ -168,6 +168,7 @@ export function createHud({ mapData, osmData, boundaryRings } = {}) {
     ...(osmData?.landuses || []),
     ...(osmData?.parks || []),
     ...(osmData?.water || []),
+    ...(osmData?.waters || []),
     ...(mapData?.areas || []),
   ];
 

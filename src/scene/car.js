@@ -249,14 +249,14 @@ function testCirclePolygon(px, pz, radius, poly) {
 
 function normalizeRoadResult(res) {
   if (!res) return null;
-  const x = res.x ?? res.point?.x ?? res.position?.x;
-  const z = res.z ?? res.point?.z ?? res.position?.z;
+  const x = res.x ?? res.closestPoint?.x ?? res.point?.x ?? res.position?.x;
+  const z = res.z ?? res.closestPoint?.z ?? res.point?.z ?? res.position?.z;
   if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
 
   let heading = res.heading;
   if (!Number.isFinite(heading)) {
-    const tx = res.tangent?.x ?? res.dir?.x ?? res.direction?.x;
-    const tz = res.tangent?.z ?? res.dir?.z ?? res.direction?.z;
+    const tx = res.tangent?.x ?? res.dir?.x ?? res.direction?.x ?? res.segment?.dirX;
+    const tz = res.tangent?.z ?? res.dir?.z ?? res.direction?.z ?? res.segment?.dirZ;
     if (Number.isFinite(tx) && Number.isFinite(tz) && (Math.abs(tx) > 1e-4 || Math.abs(tz) > 1e-4)) {
       heading = Math.atan2(tx, -tz);
     } else {
@@ -264,8 +264,14 @@ function normalizeRoadResult(res) {
     }
   }
 
-  const name = res.name || res.streetName || res.road?.name || '';
-  const height = Number.isFinite(res.height) ? res.height : undefined;
+  const name = res.name || res.roadName || res.streetName || res.segment?.name || res.road?.name || '';
+  const height = Number.isFinite(res.height)
+    ? res.height
+    : Number.isFinite(res.roadY)
+      ? res.roadY
+      : Number.isFinite(res.segment?.layer)
+        ? res.segment.layer
+        : undefined;
   return { x, z, heading, name, height };
 }
 
@@ -1241,11 +1247,17 @@ export function createCar({
 
     // Periodic street name lookup
     streetPollTimer += dt;
-    if (streetPollTimer >= 0.18 && mapData?.getNearestRoad) {
+    if (streetPollTimer >= 0.18 && (mapData?.getNearestRoadName || mapData?.getNearestRoad)) {
       streetPollTimer = 0;
-      const road = normalizeRoadResult(mapData.getNearestRoad(state.x, state.z));
-      if (road) {
-        state.streetName = road.name || '';
+      const road = mapData?.getNearestRoad
+        ? normalizeRoadResult(mapData.getNearestRoad(state.x, state.z))
+        : null;
+      const fallbackName =
+        !road?.name && mapData?.getNearestRoadName
+          ? mapData.getNearestRoadName(state.x, state.z)
+          : '';
+      if (road || fallbackName) {
+        state.streetName = road?.name || fallbackName || '';
       }
     }
 
