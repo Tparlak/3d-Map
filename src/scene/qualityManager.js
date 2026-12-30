@@ -62,7 +62,14 @@ export function detectSoftwareGl(renderer) {
   }
 }
 
-export function createQualityManager({ renderer, scene, atmosphere, prototypeGroup = null, initialProfile = null } = {}) {
+export function createQualityManager({
+  renderer,
+  scene,
+  atmosphere,
+  prototypeGroup = null,
+  buildingData = null,
+  initialProfile = null,
+} = {}) {
   const isSoftwareGl = detectSoftwareGl(renderer);
   let activeId = initialProfile && QUALITY_PROFILES[initialProfile]
     ? initialProfile
@@ -111,14 +118,17 @@ export function createQualityManager({ renderer, scene, atmosphere, prototypeGro
   }
 
   function update(dt, cameraPos) {
-    // Simple distance-based LOD toggle for prototype detail accents
-    if (prototypeGroup?.userData?.lodGroups && cameraPos) {
-      const p = QUALITY_PROFILES[activeId];
-      const maxDistSq = p.lodDistance * p.lodDistance;
-      for (const lg of prototypeGroup.userData.lodGroups) {
-        const dx = cameraPos.x - lg.cx;
-        const dz = cameraPos.z - lg.cz;
-        lg.object.visible = dx * dx + dz * dz <= maxDistSq;
+    // Distance-based LOD toggle for prototype detail accents & neighborhood building LOD cells
+    const p = QUALITY_PROFILES[activeId];
+    if (cameraPos) {
+      buildingData?.updateLod?.(cameraPos, p.lodDistance);
+      if (prototypeGroup?.userData?.lodGroups) {
+        const maxDistSq = p.lodDistance * p.lodDistance;
+        for (const lg of prototypeGroup.userData.lodGroups) {
+          const dx = cameraPos.x - lg.cx;
+          const dz = cameraPos.z - lg.cz;
+          lg.object.visible = dx * dx + dz * dz <= maxDistSq;
+        }
       }
     }
 

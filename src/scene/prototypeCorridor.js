@@ -16,6 +16,11 @@ import {
   createContactShadowTexture,
   createLeafCardTexture,
 } from './pbrShaders.js';
+import {
+  CAR_ARCHETYPES,
+  TURKISH_FLEET_COLORS,
+  buildParkedCarArchetype,
+} from './vehicleModels.js';
 
 const SHOP_SIGNS = [
   { label: 'ECZANE', bg: '#f2ece4', fg: '#c8232c', accent: '#c8232c' },
@@ -77,7 +82,7 @@ function createInstancedMatrices(transforms) {
     for (let i = 0; i < transforms.length; i++) {
       const t = transforms[i];
       p.set(t.x, t.y, t.z);
-      e.set(t.rx || 0, t.ry || 0, t.rz || 0);
+      e.set(t.rx || 0, t.ry || 0, t.rz || 0, 'YXZ');
       q.setFromEuler(e);
       s.set(t.sx ?? 1, t.sy ?? 1, t.sz ?? 1);
       m.compose(p, q, s);
@@ -93,21 +98,31 @@ function createInstancedMatrices(transforms) {
 }
 
 function buildPrototypeTreeGeometries(variant) {
-  const cardGeo = new THREE.PlaneGeometry(variant === 'cypress' ? 2.1 : 3.2, variant === 'cypress' ? 5.6 : 2.9);
   const crossGeos = [];
-  const angles = variant === 'cypress' ? [0, Math.PI / 3, (2 * Math.PI) / 3] : [0, Math.PI / 3, (2 * Math.PI) / 3, Math.PI / 6];
-  for (let i = 0; i < angles.length; i++) {
-    const g = cardGeo.clone();
-    g.rotateY(angles[i]);
-    if (variant !== 'cypress') {
-      g.rotateX((i % 2 === 0 ? 1 : -1) * 0.14);
-      g.translate(0, 4.35 + (i % 2) * 0.35, 0);
-    } else {
-      g.translate(0, 3.6, 0);
+  if (variant === 'cypress') {
+    for (let i = 0; i < 4; i++) {
+      const g = new THREE.PlaneGeometry(2.35, 6.4);
+      g.rotateY((i * Math.PI) / 4);
+      g.translate(0, 4.35, 0);
+      crossGeos.push(g);
     }
-    crossGeos.push(g);
+  } else {
+    const cardSpecs = [
+      { w: 3.55, h: 3.15, ry: 0.0, rx: 0.12, x: 0.0, y: 4.35, z: 0.0 },
+      { w: 3.55, h: 3.15, ry: Math.PI / 3, rx: -0.14, x: 0.0, y: 4.42, z: 0.0 },
+      { w: 3.55, h: 3.15, ry: (2 * Math.PI) / 3, rx: 0.14, x: 0.0, y: 4.30, z: 0.0 },
+      { w: 3.05, h: 2.75, ry: Math.PI / 6, rx: -0.28, x: -0.55, y: 3.85, z: 0.35 },
+      { w: 2.95, h: 2.65, ry: (5 * Math.PI) / 6, rx: 0.28, x: 0.55, y: 3.92, z: -0.35 },
+      { w: 3.25, h: 3.05, ry: Math.PI / 4, rx: Math.PI * 0.42, x: 0.0, y: 5.05, z: 0.0 },
+    ];
+    for (const cs of cardSpecs) {
+      const g = new THREE.PlaneGeometry(cs.w, cs.h);
+      g.rotateX(cs.rx);
+      g.rotateY(cs.ry);
+      g.translate(cs.x, cs.y, cs.z);
+      crossGeos.push(g);
+    }
   }
-  cardGeo.dispose();
   // Merge manually into single BufferGeometry (position, normal, uv)
   const positions = [];
   const normals = [];
@@ -613,10 +628,13 @@ export function buildPrototypeCorridor({
       const curbOff = hw + 0.55;
       const swOff = hw + 1.55;
 
-      // Cast-iron sidewalk bollards near intersections / shopfronts
-      for (let d = 2.0; d < seg.len - 1.5; d += 5.5) {
+      // Cast-iron sidewalk bollards along straight curbs (skip cross-street intersection roadways & spawn corridor)
+      for (let d = 3.2; d < seg.len - 2.8; d += 5.5) {
         const bx = seg.a.x + seg.dirX * d + rx * curbOff * side;
         const bz = seg.a.z + seg.dirZ * d + rz * curbOff * side;
+        if (Math.hypot(bx - corridor.spawnX, bz - corridor.spawnZ) < 6.0) continue;
+        const nr = mapData?.getNearestRoad?.(bx, bz, 7.5, true);
+        if (nr && nr.dist < nr.segment.width * 0.5 + 0.22) continue;
         bollardTransforms.push({
           x: bx,
           y: terrainY(bx, bz) + LAYERS.sidewalk + 0.42,
@@ -654,9 +672,17 @@ export function buildPrototypeCorridor({
         const cx = seg.a.x + seg.dirX * (seg.len * 0.5) + rx * (hw - 1.25) * side;
         const cz = seg.a.z + seg.dirZ * (seg.len * 0.5) + rz * (hw - 1.25) * side;
         const cy = terrainY(cx, cz) + seg.layer;
-        carBodyTransforms.push({ x: cx, y: cy + 0.56, z: cz, ry: yaw, sx: 1, sy: 1, sz: 1 });
-        carBodyColors.push(new THREE.Color(CAR_COLORS[Math.floor(streetRand() * CAR_COLORS.length)]));
-        carCabinTransforms.push({ x: cx, y: cy + 1.15, z: cz, ry: yaw, sx: 1, sy: 1, sz: 1 });
+        let carRx = 0;
+        if (terrain?.loaded) {
+          const yf = terrainY(cx + seg.dirX * 1.4, cz + seg.dirZ * 1.4);
+          const yb = terrainY(cx - seg.dirX * 1.4, cz - seg.dirZ * 1.4);
+          carRx = THREE.MathUtils.clamp(-Math.atan2(yf - yb, 2.8), -0.25, 0.25);
+        }
+        const archRoll = streetRand();
+        const arch = archRoll < 0.42 ? 0 : archRoll < 0.77 ? 1 : 2;
+        const fleetCol = TURKISH_FLEET_COLORS[Math.floor(streetRand() * TURKISH_FLEET_COLORS.length)];
+        carBodyTransforms.push({ x: cx, y: cy, z: cz, rx: carRx, ry: yaw, sx: 1, sy: 1, sz: 1, arch });
+        carBodyColors.push(new THREE.Color(fleetCol));
         carShadowTransforms.push({ x: cx, y: cy + 0.025, z: cz, rx: -Math.PI / 2, ry: 0, rz: -yaw, sx: 2.55, sy: 5.15, sz: 1 });
       }
     }
@@ -724,23 +750,60 @@ export function buildPrototypeCorridor({
   }
   addInstanced(lodGroup, new THREE.PlaneGeometry(1, 1), contactShadowMat, treeShadowTransforms, 'Proto_TreeContactShadows', { receiveShadow: false });
 
-  // Parked cars with metallic clearcoat bodies, tinted cabins, and soft contact shadows
+  // Parked cars: 3 multi-part lofted vehicle silhouettes (sedan, hatchback, SUV)
   if (carBodyTransforms.length > 0) {
     const bodyMat = trackMat(new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       roughness: 0.28,
-      metalness: 0.58,
-      clearcoat: 0.85,
+      metalness: 0.56,
+      clearcoat: 0.82,
       clearcoatRoughness: 0.16,
+      envMapIntensity: 1.25,
     }));
     const glassMat = trackMat(new THREE.MeshPhysicalMaterial({
-      color: 0x1d2734,
-      roughness: 0.12,
-      metalness: 0.25,
+      color: 0x162230,
+      roughness: 0.10,
+      metalness: 0.35,
       clearcoat: 1.0,
+      envMapIntensity: 1.45,
     }));
-    addInstanced(group, new THREE.BoxGeometry(1.78, 0.68, 4.32), bodyMat, carBodyTransforms, 'Proto_ParkedCarBodies', { castShadow: true, colors: carBodyColors });
-    addInstanced(group, new THREE.BoxGeometry(1.52, 0.52, 2.15), glassMat, carCabinTransforms, 'Proto_ParkedCarCabins', { castShadow: true });
+    const trimWheelMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0x1d2026,
+      roughness: 0.78,
+      metalness: 0.22,
+    }));
+    const tailMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0xb82222,
+      emissive: 0x991b1b,
+      emissiveIntensity: 0.82,
+      roughness: 0.24,
+    }));
+    const headMat = trackMat(new THREE.MeshStandardMaterial({
+      color: 0xede7db,
+      emissive: 0x453b28,
+      emissiveIntensity: 0.42,
+      roughness: 0.16,
+      metalness: 0.65,
+    }));
+
+    const archBuckets = [[], [], []];
+    const archColors = [[], [], []];
+    for (let i = 0; i < carBodyTransforms.length; i++) {
+      const idx = carBodyTransforms[i].arch ?? 0;
+      archBuckets[idx].push(carBodyTransforms[i]);
+      archColors[idx].push(carBodyColors[i]);
+    }
+    for (let a = 0; a < CAR_ARCHETYPES.length; a++) {
+      const tfs = archBuckets[a];
+      if (!tfs.length) continue;
+      const label = CAR_ARCHETYPES[a];
+      const { bodyGeo, glassGeo, wheelsTrimGeo, headlightsGeo, taillightsGeo } = buildParkedCarArchetype(label);
+      addInstanced(group, bodyGeo, bodyMat, tfs, `Proto_ParkedCarBody_${label}`, { castShadow: true, colors: archColors[a] });
+      addInstanced(group, glassGeo, glassMat, tfs, `Proto_ParkedCarGlass_${label}`);
+      addInstanced(group, wheelsTrimGeo, trimWheelMat, tfs, `Proto_ParkedCarTrimWheels_${label}`);
+      addInstanced(group, taillightsGeo, tailMat, tfs, `Proto_ParkedCarTails_${label}`, { receiveShadow: false });
+      addInstanced(group, headlightsGeo, headMat, tfs, `Proto_ParkedCarHeads_${label}`, { receiveShadow: false });
+    }
     addInstanced(lodGroup, new THREE.PlaneGeometry(1, 1), contactShadowMat, carShadowTransforms, 'Proto_ParkedCarShadows', { receiveShadow: false });
   }
 

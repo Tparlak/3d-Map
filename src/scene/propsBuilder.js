@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { LAYERS, ROAD_STYLES, SUNSET_COLORS } from './config.js';
+import { LAYERS, ROAD_STYLES, SUNSET_COLORS, PROTOTYPE_CORRIDOR } from './config.js';
 import {
   pointInPolygon,
   polygonArea2D,
@@ -8,6 +8,16 @@ import {
   hashString,
   seededRandom,
 } from './projection.js';
+import {
+  applyWindSway,
+  createContactShadowTexture,
+  createLeafCardTexture,
+} from './pbrShaders.js';
+import {
+  CAR_ARCHETYPES,
+  TURKISH_FLEET_COLORS,
+  buildParkedCarArchetype,
+} from './vehicleModels.js';
 
 // Caps tuned for rich urban density + crisp FPS on desktop & laptop GPUs
 const CAPS = {
@@ -23,48 +33,33 @@ const CAPS = {
 
 const MAX_TOTAL_TREES = 2100;
 
+// Subtle tint multipliers over already richly colored alpha-cutout leaf card textures
 const BROADLEAF_COLORS = [
-  0x4d6138, // olive green
-  0x3c542f, // deep plane tree (çınar)
-  0x627244, // coastal sage-olive
-  0x6c7435, // warm sunlit olive
-  0x7d7332, // golden sunset-kissed foliage
-  0x354d2d, // rich shady forest
-  0x576734, // Mediterranean oak
+  0xffffff, // natural olive-plane green
+  0xf2f6e6, // sunlit sage
+  0xe7eed5, // deep canopy olive
+  0xf6ebd2, // golden-hour warm edge
+  0xdde7ca, // shaded forest
+  0xf0e1be, // autumn-kissed Mediterranean oak
 ];
 
 const CYPRESS_COLORS = [
-  0x243b27,
-  0x2b452d,
-  0x324c30,
-  0x1e3221,
-  0x3a522e,
+  0xffffff,
+  0xeef4eb,
+  0xe2ecdf,
+  0xf4f0e4,
+  0xdbe5d6,
 ];
 
 const BUSH_COLORS = [
-  0x405430,
-  0x516438,
-  0x616937,
-  0x344826,
-  0x5a5935,
-  0x485c36,
+  0xffffff,
+  0xf0f4e2,
+  0xe5ecd8,
+  0xf5ebd2,
+  0xdde5cf,
 ];
 
-const CAR_COLORS = [
-  0xdad9d4, // pearl white
-  0xdad9d4, // pearl white (common in TR)
-  0xb5b9bf, // metallic silver
-  0xb5b9bf, // metallic silver
-  0x5a616b, // slate gray
-  0x2a2e35, // charcoal
-  0x6d222a, // deep burgundy
-  0x1f3150, // dark navy
-  0x765c42, // bronze
-  0x334c40, // forest/sage green
-  0xb8a993, // warm beige
-  0x4a607a, // steel blue
-  0x8b2528, // crimson
-];
+const CAR_COLORS = TURKISH_FLEET_COLORS;
 
 // ---------------------------------------------------------------------------
 // Spatial Hash & Geometry Helpers
@@ -515,14 +510,15 @@ function createInstancedMesh(geometry, material, transforms, colors, options = {
   const dummy = new THREE.Matrix4();
   const pos = new THREE.Vector3();
   const quat = new THREE.Quaternion();
+  const euler = new THREE.Euler(0, 0, 0, 'YXZ');
   const scl = new THREE.Vector3();
-  const yAxis = new THREE.Vector3(0, 1, 0);
   const c = new THREE.Color();
 
   for (let i = 0; i < count; i++) {
     const t = transforms[i];
     pos.set(t.x, t.y, t.z);
-    quat.setFromAxisAngle(yAxis, t.rotY || 0);
+    euler.set(t.rotX || 0, t.rotY || 0, t.rotZ || 0, 'YXZ');
+    quat.setFromEuler(euler);
     scl.set(t.sx ?? 1, t.sy ?? 1, t.sz ?? 1);
     dummy.compose(pos, quat, scl);
     mesh.setMatrixAt(i, dummy);
@@ -708,161 +704,78 @@ function createLampGeometries() {
 }
 
 function createBroadleafTreeGeometries() {
-  const trunk = new THREE.CylinderGeometry(0.14, 0.27, 2.75, 6);
-  trunk.translate(0, 1.25, 0);
-  const branchA = new THREE.CylinderGeometry(0.06, 0.12, 1.35, 5);
-  branchA.rotateZ(0.48);
-  branchA.translate(-0.28, 2.65, 0.1);
-  const branchB = new THREE.CylinderGeometry(0.055, 0.11, 1.25, 5);
-  branchB.rotateZ(-0.42);
-  branchB.rotateX(0.28);
-  branchB.translate(0.24, 2.72, -0.14);
-  const trunkGeo = safeMergeGeometries([trunk, branchA, branchB]);
+  // Flared root collar + organic branching trunk reaching into upper canopy
+  const rootFlare = new THREE.CylinderGeometry(0.24, 0.36, 0.55, 7);
+  rootFlare.translate(0, 0.25, 0);
+  const trunk = new THREE.CylinderGeometry(0.14, 0.24, 2.75, 7);
+  trunk.translate(0, 1.55, 0);
 
-  // Multi-cluster organic crown (4 overlapping slightly flattened dodecahedra)
-  const c1 = new THREE.DodecahedronGeometry(1.75, 1);
-  c1.scale(1.08, 0.80, 1.02);
-  c1.translate(0, 4.1, 0);
-  jitterGeometry(c1, 0.18, 11);
+  const branchSpecs = [
+    { r1: 0.055, r2: 0.115, len: 1.75, rz: 0.56, rx: 0.18, x: -0.46, y: 3.15, z: 0.18 },
+    { r1: 0.055, r2: 0.11, len: 1.65, rz: -0.52, rx: -0.22, x: 0.42, y: 3.22, z: -0.20 },
+    { r1: 0.048, r2: 0.10, len: 1.50, rz: 0.22, rx: -0.54, x: 0.16, y: 3.32, z: -0.42 },
+    { r1: 0.048, r2: 0.095, len: 1.45, rz: -0.18, rx: 0.50, x: -0.14, y: 3.28, z: 0.38 },
+  ];
+  const trunkParts = [rootFlare, trunk];
+  for (const bs of branchSpecs) {
+    const b = new THREE.CylinderGeometry(bs.r1, bs.r2, bs.len, 6);
+    b.rotateZ(bs.rz);
+    b.rotateX(bs.rx);
+    b.translate(bs.x, bs.y, bs.z);
+    trunkParts.push(b);
+  }
+  const trunkGeo = safeMergeGeometries(trunkParts);
 
-  const c2 = new THREE.DodecahedronGeometry(1.25, 1);
-  c2.scale(1.05, 0.78, 0.96);
-  c2.translate(-1.05, 3.65, 0.52);
-  jitterGeometry(c2, 0.15, 23);
-
-  const c3 = new THREE.DodecahedronGeometry(1.18, 1);
-  c3.scale(1.02, 0.76, 1.06);
-  c3.translate(0.95, 3.55, -0.45);
-  jitterGeometry(c3, 0.15, 37);
-
-  const c4 = new THREE.DodecahedronGeometry(1.05, 0);
-  c4.scale(1.1, 0.72, 1.05);
-  c4.translate(0.18, 4.95, 0.28);
-  jitterGeometry(c4, 0.14, 53);
-
-  const canopyGeo = safeMergeGeometries([c1, c2, c3, c4]);
+  // Rich 3D multi-card alpha-cutout canopy (no faceted Dodecahedron blobs)
+  const cardSpecs = [
+    { w: 3.65, h: 3.20, ry: 0.0, rx: 0.12, x: 0.0, y: 4.30, z: 0.0 },
+    { w: 3.65, h: 3.20, ry: Math.PI / 3, rx: -0.14, x: 0.0, y: 4.38, z: 0.0 },
+    { w: 3.65, h: 3.20, ry: (2 * Math.PI) / 3, rx: 0.14, x: 0.0, y: 4.28, z: 0.0 },
+    { w: 3.15, h: 2.85, ry: Math.PI / 6, rx: -0.28, x: -0.55, y: 3.80, z: 0.35 },
+    { w: 3.05, h: 2.75, ry: (5 * Math.PI) / 6, rx: 0.28, x: 0.55, y: 3.86, z: -0.35 },
+    { w: 3.10, h: 2.75, ry: Math.PI * 0.5, rx: 0.24, x: -0.32, y: 3.72, z: -0.45 },
+    { w: 3.15, h: 2.85, ry: Math.PI / 4, rx: 0.34, x: 0.0, y: 4.78, z: 0.0 },
+  ];
+  const canopyParts = cardSpecs.map((cs) => {
+    const g = new THREE.PlaneGeometry(cs.w, cs.h);
+    g.rotateX(cs.rx);
+    g.rotateY(cs.ry);
+    g.translate(cs.x, cs.y, cs.z);
+    return g;
+  });
+  const canopyGeo = safeMergeGeometries(canopyParts);
   return { trunkGeo, canopyGeo };
 }
 
 function createCypressTreeGeometries() {
-  const trunkGeo = new THREE.CylinderGeometry(0.11, 0.17, 1.65, 5);
-  trunkGeo.translate(0, 0.75, 0);
+  const rootFlare = new THREE.CylinderGeometry(0.15, 0.23, 0.42, 6);
+  rootFlare.translate(0, 0.19, 0);
+  const trunk = new THREE.CylinderGeometry(0.08, 0.15, 1.55, 6);
+  trunk.translate(0, 0.92, 0);
+  const trunkGeo = safeMergeGeometries([rootFlare, trunk]);
 
-  // Classic slender Mediterranean flame-like cypress silhouette
-  const low = new THREE.ConeGeometry(0.92, 3.6, 7);
-  low.scale(1.0, 1.0, 0.96);
-  low.translate(0, 3.05, 0);
-  jitterGeometry(low, 0.08, 61);
-
-  const mid = new THREE.ConeGeometry(0.84, 4.4, 7);
-  mid.translate(0.03, 4.85, -0.02);
-  jitterGeometry(mid, 0.07, 73);
-
-  const top = new THREE.ConeGeometry(0.56, 3.2, 6);
-  top.translate(-0.02, 6.75, 0.02);
-  jitterGeometry(top, 0.05, 89);
-
-  const canopyGeo = safeMergeGeometries([low, mid, top]);
+  // Intersecting vertical flame-silhouette needle cards (4 azimuth angles) starting naturally low
+  const cardParts = [];
+  for (let i = 0; i < 4; i++) {
+    const g = new THREE.PlaneGeometry(2.35, 6.6);
+    g.rotateY((i * Math.PI) / 4);
+    g.translate(0, 3.85, 0);
+    cardParts.push(g);
+  }
+  const canopyGeo = safeMergeGeometries(cardParts);
   return { trunkGeo, canopyGeo };
 }
 
 function createBushGeometry() {
-  const b1 = new THREE.DodecahedronGeometry(0.58, 0);
-  b1.scale(1.18, 0.72, 1.04);
-  b1.translate(0, 0.34, 0);
-  jitterGeometry(b1, 0.08, 101);
-
-  const b2 = new THREE.DodecahedronGeometry(0.42, 0);
-  b2.scale(1.1, 0.68, 1.08);
-  b2.translate(0.38, 0.25, 0.18);
-  jitterGeometry(b2, 0.06, 109);
-
-  const b3 = new THREE.DodecahedronGeometry(0.38, 0);
-  b3.scale(1.06, 0.66, 0.98);
-  b3.translate(-0.34, 0.24, -0.14);
-  jitterGeometry(b3, 0.06, 113);
-
-  return safeMergeGeometries([b1, b2, b3]);
-}
-
-function createParkedCarGeometries() {
-  // Side profile in XY plane (X = forward +Z after rotation, Y = up)
-  const bodyShape = new THREE.Shape();
-  bodyShape.moveTo(-2.08, 0.28);
-  bodyShape.lineTo(2.04, 0.28);
-  bodyShape.quadraticCurveTo(2.16, 0.36, 2.15, 0.56);
-  bodyShape.lineTo(2.08, 0.76);
-  bodyShape.quadraticCurveTo(1.88, 0.87, 1.24, 0.92);
-  bodyShape.lineTo(0.84, 0.95);
-  bodyShape.lineTo(-1.98, 0.95);
-  bodyShape.quadraticCurveTo(-2.14, 0.84, -2.14, 0.58);
-  bodyShape.lineTo(-2.08, 0.28);
-
-  const lowerBody = new THREE.ExtrudeGeometry(bodyShape, {
-    depth: 1.66,
-    bevelEnabled: true,
-    bevelSegments: 2,
-    steps: 1,
-    bevelSize: 0.07,
-    bevelThickness: 0.06,
-  });
-  lowerBody.translate(0, 0, -0.83);
-  lowerBody.rotateY(-Math.PI / 2); // local +Z = forward
-
-  // Painted roof cap slightly wider than glass pillars
-  const roofCap = new THREE.BoxGeometry(1.42, 0.09, 1.72);
-  roofCap.translate(0, 1.40, -0.22);
-
-  const bodyGeo = safeMergeGeometries([lowerBody, roofCap]);
-
-  // Greenhouse / cabin glass
-  const glassShape = new THREE.Shape();
-  glassShape.moveTo(-1.46, 0.91);
-  glassShape.lineTo(1.12, 0.91);
-  glassShape.lineTo(0.56, 1.38);
-  glassShape.lineTo(-1.02, 1.38);
-  glassShape.closePath();
-
-  const cabinGeo = new THREE.ExtrudeGeometry(glassShape, {
-    depth: 1.44,
-    bevelEnabled: true,
-    bevelSegments: 1,
-    steps: 1,
-    bevelSize: 0.03,
-    bevelThickness: 0.03,
-  });
-  cabinGeo.translate(0, 0, -0.72);
-  cabinGeo.rotateY(-Math.PI / 2);
-
-  // 4 wheels merged into one geometry
-  const wheelCoords = [
-    [-0.82, 0.31, 1.32],
-    [0.82, 0.31, 1.32],
-    [-0.82, 0.31, -1.28],
-    [0.82, 0.31, -1.28],
-  ];
-  const wheels = wheelCoords.map(([wx, wy, wz]) => {
-    const w = new THREE.CylinderGeometry(0.31, 0.31, 0.24, 10);
-    w.rotateZ(Math.PI / 2);
-    w.translate(wx, wy, wz);
-    return w;
-  });
-  const wheelsGeo = safeMergeGeometries(wheels);
-
-  // Subtle rear red taillight bar + front lens accent (just outside bevel)
-  const tailLeft = new THREE.BoxGeometry(0.42, 0.10, 0.07);
-  tailLeft.translate(-0.56, 0.78, -2.18);
-  const tailRight = new THREE.BoxGeometry(0.42, 0.10, 0.07);
-  tailRight.translate(0.56, 0.78, -2.18);
-  const taillightsGeo = safeMergeGeometries([tailLeft, tailRight]);
-
-  const headLeft = new THREE.BoxGeometry(0.36, 0.09, 0.07);
-  headLeft.translate(-0.58, 0.68, 2.20);
-  const headRight = new THREE.BoxGeometry(0.36, 0.09, 0.07);
-  headRight.translate(0.58, 0.68, 2.20);
-  const headlightsGeo = safeMergeGeometries([headLeft, headRight]);
-
-  return { bodyGeo, cabinGeo, wheelsGeo, taillightsGeo, headlightsGeo };
+  const bushParts = [];
+  for (let i = 0; i < 4; i++) {
+    const g = new THREE.PlaneGeometry(1.65, 1.25);
+    g.rotateX((i % 2 === 0 ? 1 : -1) * 0.18);
+    g.rotateY((i * Math.PI) / 4);
+    g.translate(0, 0.56, 0);
+    bushParts.push(g);
+  }
+  return safeMergeGeometries(bushParts);
 }
 
 function createBenchGeometries() {
@@ -1031,6 +944,22 @@ export function buildStreetProps({
   const sz = spawnPos?.z ?? 0;
   const hasSpawn = Boolean(spawnPos && typeof spawnPos.x === 'number' && typeof spawnPos.z === 'number');
   const distToSpawn = (x, z) => (hasSpawn ? Math.hypot(x - sx, z - sz) : Infinity);
+  const spawnCamX = hasSpawn ? sx - Math.sin(spawnPos.heading || 0) * 6.4 : 0;
+  const spawnCamZ = hasSpawn ? sz + Math.cos(spawnPos.heading || 0) * 6.4 : 0;
+  const protoCamX = PROTOTYPE_CORRIDOR.spawnX - Math.sin(PROTOTYPE_CORRIDOR.spawnHeading) * 6.4;
+  const protoCamZ = PROTOTYPE_CORRIDOR.spawnZ + Math.cos(PROTOTYPE_CORRIDOR.spawnHeading) * 6.4;
+  const blocksSpawnCamera = (x, z) => {
+    if (hasSpawn && (Math.hypot(x - sx, z - sz) < 5.5 || Math.hypot(x - spawnCamX, z - spawnCamZ) < 6.5)) {
+      return true;
+    }
+    if (
+      Math.hypot(x - PROTOTYPE_CORRIDOR.spawnX, z - PROTOTYPE_CORRIDOR.spawnZ) < 5.5 ||
+      Math.hypot(x - protoCamX, z - protoCamZ) < 6.5
+    ) {
+      return true;
+    }
+    return false;
+  };
   // Long ways run far past the downloaded area; don't spend prop budgets out there.
   const bounds = osmData?.bounds;
   const inMap = (x, z) =>
@@ -1086,6 +1015,7 @@ export function buildStreetProps({
       const pz = seg.z1 + seg.tz * dist + seg.nz * offset * side;
 
       if (!inMap(px, pz)) continue;
+      if (blocksSpawnCamera(px, pz)) continue;
       if (lampGrid.hasNearby(px, pz, 14)) continue;
       if (buildings.containsPoint(px, pz, 0.7)) continue;
       if (roads.isOnRoad(px, pz, 0.15, i, true)) continue;
@@ -1106,6 +1036,7 @@ export function buildStreetProps({
       const pt = getPointXY(osmData.lamps[i]);
       if (!pt) continue;
       if (!inMap(pt.x, pt.z)) continue;
+      if (blocksSpawnCamera(pt.x, pt.z)) continue;
       if (lampGrid.hasNearby(pt.x, pt.z, 8)) continue;
       if (buildings.containsPoint(pt.x, pt.z, 0.6)) continue;
       if (roads.isOnRoad(pt.x, pt.z, 0.1, -1, true)) continue;
@@ -1414,10 +1345,20 @@ export function buildStreetProps({
           !buildings.containsPoint(px, pz, 1.35) &&
           !roads.isOnRoad(px, pz, 0.3, segIdx, true)
         ) {
-          // Face along the right-hand lane direction (parallel to curb)
+          // Face along the right-hand lane direction (parallel to curb) + pitch cleanly with hillside slope
           const dirSign = side >= 0 ? 1 : -1;
-          const rotY = Math.atan2(seg.tx * dirSign, seg.tz * dirSign);
-          carTransforms.push({ x: px, y: seg.layer, z: pz, rotY, sx: 1, sy: 1, sz: 1 });
+          const fx = seg.tx * dirSign;
+          const fz = seg.tz * dirSign;
+          const rotY = Math.atan2(fx, fz);
+          let rotX = 0;
+          if (terrain?.loaded) {
+            const yf = terrainY(px + fx * 1.4, pz + fz * 1.4);
+            const yb = terrainY(px - fx * 1.4, pz - fz * 1.4);
+            rotX = THREE.MathUtils.clamp(-Math.atan2(yf - yb, 2.8), -0.25, 0.25);
+          }
+          const rollArch = rand();
+          const arch = rollArch < 0.42 ? 0 : rollArch < 0.77 ? 1 : 2;
+          carTransforms.push({ x: px, y: seg.layer, z: pz, rotX, rotY, sx: 1, sy: 1, sz: 1, arch });
           carColors.push(pick(CAR_COLORS));
           carGrid.add(px, pz);
         }
@@ -1535,12 +1476,13 @@ export function buildStreetProps({
       signGrid.add(px, pz);
 
       const roll = rand();
+      // Clone transform object so liftAll never applies terrainY twice!
       if (seg.priority >= 7 && roll < 0.45) {
-        signSpeedTransforms.push(tf);
+        signSpeedTransforms.push({ ...tf });
       } else if (roll < 0.52) {
-        signStopTransforms.push(tf);
+        signStopTransforms.push({ ...tf });
       } else {
-        signYieldTransforms.push(tf);
+        signYieldTransforms.push({ ...tf });
       }
     }
   }
@@ -1609,87 +1551,151 @@ export function buildStreetProps({
     if (addMesh(createInstancedMesh(haloGeo, haloMat, lampTransforms, null, { name: 'LampHalos', castShadow: false, receiveShadow: false, renderOrder: 2 }))) drawCalls++;
   }
 
+  const windUniforms = { uWindTime: { value: 0 } };
+  const contactTex = createContactShadowTexture();
+  const contactShadowMat = new THREE.MeshBasicMaterial({
+    map: contactTex,
+    transparent: true,
+    depthWrite: false,
+    opacity: 0.65,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
+
   // Shared bark material for trees
   const barkMat = new THREE.MeshStandardMaterial({
-    color: 0x594637,
-    roughness: 0.92,
+    color: 0x5c4736,
+    roughness: 0.94,
     metalness: 0.0,
   });
 
-  // Broadleaf deciduous trees (use white base material so instanceColor tints cleanly without vertexColors)
+  // Broadleaf deciduous trees with branched trunks + alpha-cutout leaf cards + GPU wind sway
   if (broadleafTransforms.length > 0) {
     const { trunkGeo, canopyGeo } = createBroadleafTreeGeometries();
-    const foliageMat = new THREE.MeshStandardMaterial({
+    const leafTex = createLeafCardTexture('plane');
+    const foliageMat = applyWindSway(new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.86,
-      metalness: 0.02,
-    });
-    if (addMesh(createInstancedMesh(trunkGeo, barkMat, broadleafTransforms, null, { name: 'BroadleafTrunks', castShadow: false, receiveShadow: true }))) drawCalls++;
-    if (addMesh(createInstancedMesh(canopyGeo, foliageMat, broadleafTransforms, broadleafColors, { name: 'BroadleafCanopies', castShadow: true, receiveShadow: true }))) drawCalls++;
+      map: leafTex,
+      alphaTest: 0.38,
+      side: THREE.DoubleSide,
+      roughness: 0.84,
+      metalness: 0.0,
+    }), windUniforms, 0.16);
+    if (addMesh(createInstancedMesh(trunkGeo, barkMat, broadleafTransforms, null, { name: 'BroadleafTrunks', castShadow: true, receiveShadow: true }))) drawCalls++;
+    if (addMesh(createInstancedMesh(canopyGeo, foliageMat, broadleafTransforms, broadleafColors, { name: 'BroadleafCanopies', castShadow: false, receiveShadow: false }))) drawCalls++;
+    const treeShadows = broadleafTransforms.map((t) => ({
+      x: t.x,
+      y: t.y + 0.03,
+      z: t.z,
+      rotX: -Math.PI / 2,
+      rotY: 0,
+      sx: 4.2 * (t.sx ?? 1),
+      sy: 4.2 * (t.sz ?? 1),
+      sz: 1,
+    }));
+    if (addMesh(createInstancedMesh(new THREE.PlaneGeometry(1, 1), contactShadowMat, treeShadows, null, { name: 'BroadleafShadows', castShadow: false, receiveShadow: false }))) drawCalls++;
   }
 
-  // Mediterranean cypress trees
+  // Mediterranean cypress trees with flame-shaped needle cards + GPU wind sway
   if (cypressTransforms.length > 0) {
     const { trunkGeo, canopyGeo } = createCypressTreeGeometries();
-    const cypressMat = new THREE.MeshStandardMaterial({
+    const cypressTex = createLeafCardTexture('cypress');
+    const cypressMat = applyWindSway(new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.88,
-      metalness: 0.02,
-    });
-    if (addMesh(createInstancedMesh(trunkGeo, barkMat, cypressTransforms, null, { name: 'CypressTrunks', castShadow: false, receiveShadow: true }))) drawCalls++;
-    if (addMesh(createInstancedMesh(canopyGeo, cypressMat, cypressTransforms, cypressColors, { name: 'CypressCanopies', castShadow: true, receiveShadow: true }))) drawCalls++;
+      map: cypressTex,
+      alphaTest: 0.38,
+      side: THREE.DoubleSide,
+      roughness: 0.86,
+      metalness: 0.0,
+    }), windUniforms, 0.11);
+    if (addMesh(createInstancedMesh(trunkGeo, barkMat, cypressTransforms, null, { name: 'CypressTrunks', castShadow: true, receiveShadow: true }))) drawCalls++;
+    if (addMesh(createInstancedMesh(canopyGeo, cypressMat, cypressTransforms, cypressColors, { name: 'CypressCanopies', castShadow: false, receiveShadow: false }))) drawCalls++;
   }
 
-  // Bushes / shrubs
+  // Bushes / shrubs with alpha-cutout leaf cards + GPU wind sway
   if (bushTransforms.length > 0) {
     const bushGeo = createBushGeometry();
-    const bushMat = new THREE.MeshStandardMaterial({
+    const bushTex = createLeafCardTexture('bush');
+    const bushMat = applyWindSway(new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.9,
+      map: bushTex,
+      alphaTest: 0.38,
+      side: THREE.DoubleSide,
+      roughness: 0.88,
       metalness: 0.0,
-    });
+    }), windUniforms, 0.06);
     if (addMesh(createInstancedMesh(bushGeo, bushMat, bushTransforms, bushColors, { name: 'Bushes', castShadow: false, receiveShadow: true }))) drawCalls++;
   }
 
-  // Parked cars
+  // Parked cars: 3 multi-part lofted vehicle archetypes (sedan, hatchback, SUV)
   if (carTransforms.length > 0) {
-    const { bodyGeo, cabinGeo, wheelsGeo, taillightsGeo, headlightsGeo } = createParkedCarGeometries();
-    const bodyMat = new THREE.MeshStandardMaterial({
+    const bodyMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
-      roughness: 0.30,
-      metalness: 0.62,
-      envMapIntensity: 1.15,
+      roughness: 0.28,
+      metalness: 0.56,
+      clearcoat: 0.78,
+      clearcoatRoughness: 0.16,
+      envMapIntensity: 1.25,
     });
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: 0x1b2636,
-      roughness: 0.12,
-      metalness: 0.85,
-      envMapIntensity: 1.4,
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x162230,
+      roughness: 0.10,
+      metalness: 0.35,
+      clearcoat: 1.0,
+      envMapIntensity: 1.45,
     });
-    const wheelMat = new THREE.MeshStandardMaterial({
-      color: 0x1d1f24,
-      roughness: 0.88,
-      metalness: 0.14,
+    const trimWheelMat = new THREE.MeshStandardMaterial({
+      color: 0x1d2026,
+      roughness: 0.78,
+      metalness: 0.22,
     });
     const tailMat = new THREE.MeshStandardMaterial({
       color: 0xb82222,
-      emissive: 0x8f1a1a,
-      emissiveIntensity: 0.75,
-      roughness: 0.25,
+      emissive: 0x991b1b,
+      emissiveIntensity: 0.82,
+      roughness: 0.24,
     });
     const headMat = new THREE.MeshStandardMaterial({
-      color: 0xe9e4d8,
-      emissive: 0x3b3324,
-      emissiveIntensity: 0.35,
-      roughness: 0.18,
-      metalness: 0.7,
+      color: 0xede7db,
+      emissive: 0x453b28,
+      emissiveIntensity: 0.42,
+      roughness: 0.16,
+      metalness: 0.65,
     });
 
-    if (addMesh(createInstancedMesh(bodyGeo, bodyMat, carTransforms, carColors, { name: 'ParkedCarBodies', castShadow: true, receiveShadow: true }))) drawCalls++;
-    if (addMesh(createInstancedMesh(cabinGeo, glassMat, carTransforms, null, { name: 'ParkedCarGlass', castShadow: false, receiveShadow: true }))) drawCalls++;
-    if (addMesh(createInstancedMesh(wheelsGeo, wheelMat, carTransforms, null, { name: 'ParkedCarWheels', castShadow: false, receiveShadow: true }))) drawCalls++;
-    if (addMesh(createInstancedMesh(taillightsGeo, tailMat, carTransforms, null, { name: 'ParkedCarTaillights', castShadow: false, receiveShadow: false }))) drawCalls++;
-    if (addMesh(createInstancedMesh(headlightsGeo, headMat, carTransforms, null, { name: 'ParkedCarHeadlights', castShadow: false, receiveShadow: false }))) drawCalls++;
+    const archBuckets = [[], [], []];
+    const archColors = [[], [], []];
+    for (let i = 0; i < carTransforms.length; i++) {
+      const idx = carTransforms[i].arch ?? 0;
+      archBuckets[idx].push(carTransforms[i]);
+      archColors[idx].push(carColors[i]);
+    }
+
+    for (let a = 0; a < CAR_ARCHETYPES.length; a++) {
+      const tfs = archBuckets[a];
+      if (!tfs.length) continue;
+      const label = CAR_ARCHETYPES[a];
+      const { bodyGeo, glassGeo, wheelsTrimGeo, headlightsGeo, taillightsGeo } = buildParkedCarArchetype(label);
+      if (addMesh(createInstancedMesh(bodyGeo, bodyMat, tfs, archColors[a], { name: `ParkedCarBody_${label}`, castShadow: true, receiveShadow: true }))) drawCalls++;
+      if (addMesh(createInstancedMesh(glassGeo, glassMat, tfs, null, { name: `ParkedCarGlass_${label}`, castShadow: false, receiveShadow: true }))) drawCalls++;
+      if (addMesh(createInstancedMesh(wheelsTrimGeo, trimWheelMat, tfs, null, { name: `ParkedCarTrimWheels_${label}`, castShadow: false, receiveShadow: true }))) drawCalls++;
+      if (addMesh(createInstancedMesh(taillightsGeo, tailMat, tfs, null, { name: `ParkedCarTails_${label}`, castShadow: false, receiveShadow: false }))) drawCalls++;
+      if (addMesh(createInstancedMesh(headlightsGeo, headMat, tfs, null, { name: `ParkedCarHeads_${label}`, castShadow: false, receiveShadow: false }))) drawCalls++;
+    }
+
+    const carShadows = carTransforms.map((t) => ({
+      x: t.x,
+      y: t.y + 0.025,
+      z: t.z,
+      rotX: -Math.PI / 2,
+      rotY: 0,
+      rotZ: -(t.rotY || 0),
+      sx: 2.45,
+      sy: 5.05,
+      sz: 1,
+    }));
+    if (addMesh(createInstancedMesh(new THREE.PlaneGeometry(1, 1), contactShadowMat, carShadows, null, { name: 'ParkedCarShadows', castShadow: false, receiveShadow: false }))) drawCalls++;
   }
 
   // Park & sidewalk benches
@@ -1813,5 +1819,9 @@ export function buildStreetProps({
     colliders: colliders.length,
   };
 
-  return { group, stats, colliders };
+  const update = (elapsed = 0) => {
+    windUniforms.uWindTime.value = elapsed;
+  };
+
+  return { group, stats, colliders, update };
 }

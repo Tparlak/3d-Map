@@ -151,7 +151,7 @@ async function init() {
 
   setInitialLoading(52, 'Prosedürel bina ve yol dokuları üretiliyor…');
   await nextFrame();
-  const textures = createTextures();
+  const textures = createTextures(maxAnisotropy);
 
   setInitialLoading(64, 'Eğimli DEM arazi, yollar ve kaldırımlar çiziliyor…');
   await nextFrame();
@@ -237,6 +237,7 @@ async function init() {
     scene,
     atmosphere,
     prototypeGroup: prototypeData.group,
+    buildingData,
     initialProfile: params.get('quality') || null,
   });
 
@@ -260,15 +261,10 @@ async function init() {
     const road = mapData.getNearestRoad(PROTOTYPE_CORRIDOR.spawnX, PROTOTYPE_CORRIDOR.spawnZ, 60, true);
     const px = road?.closestPoint?.x ?? PROTOTYPE_CORRIDOR.spawnX;
     const pz = road?.closestPoint?.z ?? PROTOTYPE_CORRIDOR.spawnZ;
-    car.state.x = px;
-    car.state.z = pz;
-    car.state.y = mapData.getRoadHeightAt(px, pz);
-    car.state.heading = road?.segment ? Math.atan2(road.segment.dirX, -road.segment.dirZ) : PROTOTYPE_CORRIDOR.spawnHeading;
-    car.state.vx = 0;
-    car.state.vz = 0;
-    car.state.speed = 0;
-    car.state.speedKmh = 0;
-    car.state.streetName = road?.segment?.name || 'Bağdat Caddesi';
+    const heading = road?.segment
+      ? Math.atan2(road.segment.dirX, -road.segment.dirZ)
+      : PROTOTYPE_CORRIDOR.spawnHeading;
+    car.teleport(px, pz, heading, road?.segment?.name || 'Bağdat Caddesi');
     hud.showToast('Bağdat Caddesi 180 m Fotogerçekçi Prototip');
   }
 
@@ -404,6 +400,12 @@ async function init() {
     hud,
     stats,
     jumpToPrototype,
+    frameCount: 0,
+    teleport: (x, z, heading = null, streetName = '', opts = null) => {
+      car.teleport(x, z, heading, streetName, opts);
+      qualityManager.update(0.016, camera.position);
+      hud.update(car.getState(), car.getCameraModeLabel());
+    },
     setCameraMode: (idx) => {
       car.setCameraMode(idx);
       hud.showToast(`Kamera: ${car.getCameraModeLabel()}`);
@@ -422,6 +424,7 @@ async function init() {
 
   // Warm up first frame before revealing scene
   car.update(0.016, keys);
+  qualityManager.update(0.016, camera.position);
   atmosphere.update(car.getState(), 0);
   prototypeData.update(0);
   atmosphere.composer.render();
@@ -431,25 +434,60 @@ async function init() {
   hud.hideLoading();
   hud.showHud();
 
-  // Main render loop
+  // Main render loop (GPU: full rAF; Software WebGL: fenceSync + afterDraw pacing so main thread never starves)
   let lastTime = performance.now();
   let elapsed = 0;
+  let stopped = false;
+
+  function afterDraw(cb) {
+    if (stopped) return;
+    const gl = renderer.getContext();
+    if (!gl || typeof gl.fenceSync !== 'function') {
+      window.setTimeout(cb, 80);
+      return;
+    }
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    const poll = () => {
+      if (stopped) {
+        if (sync) gl.deleteSync(sync);
+        return;
+      }
+      const state = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
+      if (state === gl.UNSIGNALED) {
+        window.setTimeout(poll, 5);
+      } else {
+        if (sync) gl.deleteSync(sync);
+        window.setTimeout(cb, 80);
+      }
+    };
+    window.setTimeout(poll, 5);
+  }
 
   function animate(now) {
-    requestAnimationFrame(animate);
-    const dt = Math.min((now - lastTime) / 1000, 0.05);
-    lastTime = now;
+    if (stopped) return;
+    const ts = typeof now === 'number' ? now : performance.now();
+    const dt = Math.min(Math.max((ts - lastTime) / 1000, 0.001), 0.05);
+    lastTime = ts;
     elapsed += dt;
 
     car.update(dt, keys);
     const carState = car.getState();
 
     prototypeData.update(elapsed);
+    propsData.update?.(elapsed);
     qualityManager.update(dt, camera.position);
     atmosphere.update(carState, elapsed);
     atmosphere.composer.render();
+    if (window.__CITY_APP__) window.__CITY_APP__.frameCount += 1;
 
     hud.update(carState, car.getCameraModeLabel());
+
+    if (qualityManager.isSoftwareGl) {
+      afterDraw(() => requestAnimationFrame(animate));
+    } else {
+      requestAnimationFrame(animate);
+    }
   }
 
   requestAnimationFrame(animate);

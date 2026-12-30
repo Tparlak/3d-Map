@@ -106,8 +106,10 @@ function createTerrainSampler(meta, heights) {
    * without carving abrupt craters into perpendicular neighborhood surface streets.
    */
   function getD100TunnelOffset(x, z) {
-    const dz = Math.abs(z - (d100.zCenter + (x + 38.0) * 0.04));
-    if (dz > d100.halfWidthM) return 0;
+    const centerZ = 241.0 + (x + 38.0) * 0.116;
+    const dz = Math.abs(z - centerZ);
+    const halfW = Math.max(d100.halfWidthM || 16.0, 17.5);
+    if (dz > halfW) return 0;
 
     const ramp = d100.rampLenM || 75.0;
     let longFactor = 0;
@@ -123,8 +125,8 @@ function createTerrainSampler(meta, heights) {
       return 0;
     }
 
-    const latT = dz / d100.halfWidthM;
-    const latFactor = latT < 0.72 ? 1.0 : 0.5 + 0.5 * Math.cos(((latT - 0.72) / 0.28) * Math.PI);
+    const latT = dz / halfW;
+    const latFactor = latT < 0.85 ? 1.0 : 0.5 + 0.5 * Math.cos(((latT - 0.85) / 0.15) * Math.PI);
     return -d100.depthM * longFactor * latFactor;
   }
 

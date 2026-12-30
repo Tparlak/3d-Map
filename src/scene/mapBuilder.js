@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LAYERS } from './config.js';
 import { hashString, polygonArea2D, signedArea2D } from './projection.js';
+import { applyWorldSurfaceShader } from './pbrShaders.js';
 
 const GRID_CELL_SIZE = 40;
 const SIDEWALK_CHUNK_LEN = 4.5;
@@ -22,39 +23,39 @@ const SIDEWALK_WIDTHS = {
 };
 
 const LANDUSE_BASE_STYLES = {
-  residential: { color: 0x6b635a, yOffset: 0.0, roughness: 0.96 },
-  farmland: { color: 0x6c6b49, yOffset: 0.004, roughness: 0.96 },
-  industrial: { color: 0x605d5d, yOffset: 0.006, roughness: 0.94 },
-  commercial: { color: 0x706861, yOffset: 0.008, roughness: 0.92 },
-  retail: { color: 0x756a60, yOffset: 0.008, roughness: 0.92 },
-  cemetery: { color: 0x54614b, yOffset: 0.01, roughness: 0.95 },
-  brownfield: { color: 0x6d5e50, yOffset: 0.012, roughness: 0.97 },
-  construction: { color: 0x806c56, yOffset: 0.012, roughness: 0.97 },
-  garages: { color: 0x65625e, yOffset: 0.012, roughness: 0.93 },
-  sand: { color: 0x9b8667, yOffset: 0.014, roughness: 0.96 },
-  bare_rock: { color: 0x736c66, yOffset: 0.014, roughness: 0.95 },
+  residential: { color: 0xafa79b, yOffset: 0.0, tex: 'concrete', uvScale: 10, roughness: 0.94 },
+  farmland: { color: 0xa2a57a, yOffset: 0.004, tex: 'grass', uvScale: 24, roughness: 0.96 },
+  industrial: { color: 0x939090, yOffset: 0.006, tex: 'concrete', uvScale: 12, roughness: 0.92 },
+  commercial: { color: 0xbcb4a8, yOffset: 0.008, tex: 'plaza', uvScale: 10, roughness: 0.90 },
+  retail: { color: 0xc2b6aa, yOffset: 0.008, tex: 'plaza', uvScale: 10, roughness: 0.90 },
+  cemetery: { color: 0x8ea27f, yOffset: 0.01, tex: 'grass', uvScale: 16, roughness: 0.95 },
+  brownfield: { color: 0xa6947f, yOffset: 0.012, tex: 'soil', uvScale: 12, roughness: 0.97 },
+  construction: { color: 0xb8a389, yOffset: 0.012, tex: 'soil', uvScale: 10, roughness: 0.97 },
+  garages: { color: 0x8f8c88, yOffset: 0.012, tex: 'parking', uvScale: 10, roughness: 0.92 },
+  sand: { color: 0xd0be9d, yOffset: 0.014, tex: 'soil', uvScale: 10, roughness: 0.96 },
+  bare_rock: { color: 0xa29a91, yOffset: 0.014, tex: 'concrete', uvScale: 14, roughness: 0.95 },
 };
 
 const LANDUSE_ACCENT_STYLES = {
-  forest: { color: 0x3b5233, y: 0.028, tex: 'grass', uvScale: 24, roughness: 0.96 },
-  wood: { color: 0x415836, y: 0.029, tex: 'grass', uvScale: 24, roughness: 0.96 },
-  scrub: { color: 0x4f643d, y: 0.032, tex: 'grass', uvScale: 20, roughness: 0.96 },
-  heath: { color: 0x5c6844, y: 0.032, tex: 'grass', uvScale: 20, roughness: 0.96 },
-  meadow: { color: 0x586d41, y: 0.033, tex: 'grass', uvScale: 22, roughness: 0.95 },
-  orchard: { color: 0x4e643a, y: 0.033, tex: 'grass', uvScale: 20, roughness: 0.95 },
-  park: { color: 0x4e7040, y: 0.038, tex: 'grass', uvScale: 16, roughness: 0.94 },
-  garden: { color: 0x507342, y: 0.039, tex: 'grass', uvScale: 14, roughness: 0.94 },
-  grass: { color: 0x547242, y: 0.037, tex: 'grass', uvScale: 16, roughness: 0.95 },
-  school: { color: 0x8b8274, y: 0.042, tex: 'plaza', uvScale: 10, roughness: 0.9 },
-  hospital: { color: 0x8f877b, y: 0.042, tex: 'plaza', uvScale: 10, roughness: 0.9 },
-  civic: { color: 0x91887b, y: 0.042, tex: 'plaza', uvScale: 10, roughness: 0.9 },
-  sports_centre: { color: 0x7d7a72, y: 0.043, tex: 'plaza', uvScale: 10, roughness: 0.9 },
-  playground: { color: 0x946a4f, y: 0.046, tex: null, uvScale: 8, roughness: 0.92 },
-  pitch: { color: 0x3c6f3b, y: 0.048, tex: 'grass', uvScale: 12, roughness: 0.9 },
-  track: { color: 0x8c4f41, y: 0.048, tex: null, uvScale: 8, roughness: 0.92 },
-  marina: { color: 0x766e66, y: 0.048, tex: 'plaza', uvScale: 10, roughness: 0.9 },
-  parking: { color: 0x50525a, y: 0.05, tex: 'parking', uvScale: 8, roughness: 0.88 },
-  plaza: { color: 0x9c9080, y: 0.052, tex: 'plaza', uvScale: 8, roughness: 0.88 },
+  forest: { color: 0x748e5d, y: 0.028, tex: 'grass', uvScale: 22, roughness: 0.96 },
+  wood: { color: 0x7c9561, y: 0.029, tex: 'grass', uvScale: 22, roughness: 0.96 },
+  scrub: { color: 0x8ea16a, y: 0.032, tex: 'grass', uvScale: 18, roughness: 0.96 },
+  heath: { color: 0x9fa370, y: 0.032, tex: 'grass', uvScale: 18, roughness: 0.96 },
+  meadow: { color: 0x9cb16d, y: 0.033, tex: 'grass', uvScale: 20, roughness: 0.95 },
+  orchard: { color: 0x8fa765, y: 0.033, tex: 'grass', uvScale: 18, roughness: 0.95 },
+  park: { color: 0x92b46e, y: 0.038, tex: 'grass', uvScale: 15, roughness: 0.94 },
+  garden: { color: 0x96b872, y: 0.039, tex: 'grass', uvScale: 14, roughness: 0.94 },
+  grass: { color: 0xa4ba7a, y: 0.037, tex: 'grass', uvScale: 16, roughness: 0.95 },
+  school: { color: 0xc2b8a8, y: 0.042, tex: 'plaza', uvScale: 10, roughness: 0.90 },
+  hospital: { color: 0xc7beb1, y: 0.042, tex: 'plaza', uvScale: 10, roughness: 0.90 },
+  civic: { color: 0xc7bdb0, y: 0.042, tex: 'plaza', uvScale: 10, roughness: 0.90 },
+  sports_centre: { color: 0xb2ae9f, y: 0.043, tex: 'plaza', uvScale: 10, roughness: 0.90 },
+  playground: { color: 0xc69474, y: 0.046, tex: 'soil', uvScale: 8, roughness: 0.93 },
+  pitch: { color: 0x76aa64, y: 0.048, tex: 'grass', uvScale: 12, roughness: 0.90 },
+  track: { color: 0xb8725e, y: 0.048, tex: 'soil', uvScale: 8, roughness: 0.92 },
+  marina: { color: 0xb0a79a, y: 0.048, tex: 'plaza', uvScale: 10, roughness: 0.90 },
+  parking: { color: 0xb6bbc4, y: 0.05, tex: 'parking', uvScale: 8, roughness: 0.88 },
+  plaza: { color: 0xd0c6b6, y: 0.052, tex: 'plaza', uvScale: 8, roughness: 0.88 },
 };
 
 const ASPHALT_ROAD_TYPES = new Set([
@@ -257,13 +258,60 @@ class GeometryAccumulator {
 }
 
 /**
- * Creates a normalized non-indexed horizontal polygon BufferGeometry from
- * outer & hole rings in world {x, z} coordinates, rotated onto the XZ plane with +Y normals.
+ * Subdivides large horizontal triangles in XZ so sloped DEM polygons conform cleanly
+ * without slicing through hillsides or creating z-fighting ridges.
  */
-function buildPolygonGeometry(outer, holes, y, uvScale = 12, yOffsetFn = null) {
+function subdivideXZTriangles(posAttr, maxEdgeLen = 24, maxPasses = 3, maxTriangles = 4500) {
+  const maxEdgeSq = maxEdgeLen * maxEdgeLen;
+  let tris = [];
+  for (let i = 0; i + 2 < posAttr.count; i += 3) {
+    tris.push(
+      posAttr.getX(i), posAttr.getZ(i),
+      posAttr.getX(i + 1), posAttr.getZ(i + 1),
+      posAttr.getX(i + 2), posAttr.getZ(i + 2)
+    );
+  }
+
+  for (let pass = 0; pass < maxPasses; pass++) {
+    const curCount = tris.length / 6;
+    if (curCount >= maxTriangles) break;
+    let didSplit = false;
+    const next = [];
+    for (let i = 0; i < tris.length; i += 6) {
+      const ax = tris[i], az = tris[i + 1];
+      const bx = tris[i + 2], bz = tris[i + 3];
+      const cx = tris[i + 4], cz = tris[i + 5];
+
+      const d0 = (bx - ax) * (bx - ax) + (bz - az) * (bz - az);
+      const d1 = (cx - bx) * (cx - bx) + (cz - bz) * (cz - bz);
+      const d2 = (ax - cx) * (ax - cx) + (az - cz) * (az - cz);
+
+      if ((d0 > maxEdgeSq || d1 > maxEdgeSq || d2 > maxEdgeSq) && next.length / 6 + 4 <= maxTriangles) {
+        const abx = (ax + bx) * 0.5, abz = (az + bz) * 0.5;
+        const bcx = (bx + cx) * 0.5, bcz = (bz + cz) * 0.5;
+        const cax = (cx + ax) * 0.5, caz = (cz + az) * 0.5;
+        next.push(ax, az, abx, abz, cax, caz);
+        next.push(abx, abz, bx, bz, bcx, bcz);
+        next.push(cax, caz, bcx, bcz, cx, cz);
+        next.push(abx, abz, bcx, bcz, cax, caz);
+        didSplit = true;
+      } else {
+        next.push(ax, az, bx, bz, cx, cz);
+      }
+    }
+    tris = next;
+    if (!didSplit) break;
+  }
+  return tris;
+}
+
+/**
+ * Creates a normalized non-indexed horizontal polygon BufferGeometry from
+ * outer & hole rings in world {x, z} coordinates, subdivided for DEM slope conformance.
+ */
+function buildPolygonGeometry(outer, holes, y, uvScale = 12, yOffsetFn = null, normalFn = null, maxEdgeLen = 24, d100ClipFn = null) {
   if (!outer || outer.length < 3) return null;
 
-  // Ensure outer ring is CCW in shape XY = (x, -z), which is CW in (x, z) -> signedArea2D < 0.
   const outerPts = signedArea2D(outer) < 0 ? outer : outer.slice().reverse();
   const shape = new THREE.Shape();
   shape.moveTo(outerPts[0].x, -outerPts[0].z);
@@ -276,7 +324,6 @@ function buildPolygonGeometry(outer, holes, y, uvScale = 12, yOffsetFn = null) {
     for (let h = 0; h < holes.length; h++) {
       const hole = holes[h];
       if (!hole || hole.length < 3) continue;
-      // Ensure hole ring is CW in shape XY = (x, -z) -> signedArea2D > 0 in (x, z).
       const holePts = signedArea2D(hole) > 0 ? hole : hole.slice().reverse();
       const path = new THREE.Path();
       path.moveTo(holePts[0].x, -holePts[0].z);
@@ -295,47 +342,93 @@ function buildPolygonGeometry(outer, holes, y, uvScale = 12, yOffsetFn = null) {
     return null;
   }
 
-  // Rotate local +Z normal to world +Y; (sx, sy, 0) -> (sx, 0, -sy) = (worldX, 0, worldZ).
   geom.rotateX(-Math.PI / 2);
-  geom.translate(0, y, 0);
-
   const nonIndexed = geom.index ? geom.toNonIndexed() : geom;
   if (geom.index) geom.dispose();
 
-  // Normalize attributes strictly to position, normal (+Y), and world-scaled uv.
-  const pos = nonIndexed.getAttribute('position');
-  if (!pos || pos.count < 3) {
+  const srcPos = nonIndexed.getAttribute('position');
+  if (!srcPos || srcPos.count < 3) {
     nonIndexed.dispose();
     return null;
   }
 
-  const normals = new Float32Array(pos.count * 3);
-  const uvs = new Float32Array(pos.count * 2);
-  const inv = 1 / uvScale;
-  for (let i = 0; i < pos.count; i++) {
-    const vx = pos.getX(i);
-    const vz = pos.getZ(i);
-    if (yOffsetFn) {
-      pos.setY(i, pos.getY(i) + yOffsetFn(vx, vz));
+  // Check if polygon bounds overlap D-100 trench so we subdivide tighter and cull trench interior
+  let overlapsD100 = false;
+  if (d100ClipFn) {
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let i = 0; i < outer.length; i++) {
+      const p = outer[i];
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.z < minZ) minZ = p.z;
+      if (p.z > maxZ) maxZ = p.z;
     }
-    normals[i * 3] = 0;
-    normals[i * 3 + 1] = 1;
-    normals[i * 3 + 2] = 0;
+    if (maxX >= -155 && minX <= 80 && maxZ >= 210 && minZ <= 275) {
+      overlapsD100 = true;
+    }
+  }
+
+  const effectiveMaxEdge = overlapsD100 ? Math.min(maxEdgeLen, 10) : maxEdgeLen;
+  let tris = yOffsetFn
+    ? subdivideXZTriangles(srcPos, effectiveMaxEdge, overlapsD100 ? 4 : 3, 4500)
+    : (() => {
+        const arr = [];
+        for (let i = 0; i + 2 < srcPos.count; i += 3) {
+          arr.push(
+            srcPos.getX(i), srcPos.getZ(i),
+            srcPos.getX(i + 1), srcPos.getZ(i + 1),
+            srcPos.getX(i + 2), srcPos.getZ(i + 2)
+          );
+        }
+        return arr;
+      })();
+  nonIndexed.dispose();
+
+  if (overlapsD100 && d100ClipFn) {
+    const filtered = [];
+    for (let i = 0; i < tris.length; i += 6) {
+      const cx = (tris[i] + tris[i + 2] + tris[i + 4]) / 3;
+      const cz = (tris[i + 1] + tris[i + 3] + tris[i + 5]) / 3;
+      if (d100ClipFn(cx, cz)) continue;
+      filtered.push(tris[i], tris[i + 1], tris[i + 2], tris[i + 3], tris[i + 4], tris[i + 5]);
+    }
+    tris = filtered;
+    if (tris.length < 6) return null;
+  }
+
+  const vertCount = tris.length / 2;
+  const positions = new Float32Array(vertCount * 3);
+  const normals = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const inv = 1 / uvScale;
+  const tmpNorm = new THREE.Vector3(0, 1, 0);
+
+  for (let i = 0; i < vertCount; i++) {
+    const vx = tris[i * 2];
+    const vz = tris[i * 2 + 1];
+    const vy = y + (yOffsetFn ? yOffsetFn(vx, vz) : 0);
+    positions[i * 3] = vx;
+    positions[i * 3 + 1] = vy;
+    positions[i * 3 + 2] = vz;
+    if (normalFn) {
+      normalFn(vx, vz, tmpNorm);
+      normals[i * 3] = tmpNorm.x;
+      normals[i * 3 + 1] = tmpNorm.y;
+      normals[i * 3 + 2] = tmpNorm.z;
+    } else {
+      normals[i * 3] = 0;
+      normals[i * 3 + 1] = 1;
+      normals[i * 3 + 2] = 0;
+    }
     uvs[i * 2] = vx * inv;
     uvs[i * 2 + 1] = -vz * inv;
   }
-  pos.needsUpdate = true;
-  nonIndexed.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  nonIndexed.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
 
-  // Drop any unexpected attributes so mergeGeometries always succeeds.
-  for (const attrName of Object.keys(nonIndexed.attributes)) {
-    if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
-      nonIndexed.deleteAttribute(attrName);
-    }
-  }
-
-  return nonIndexed;
+  const outGeom = new THREE.BufferGeometry();
+  outGeom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  outGeom.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  outGeom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  return outGeom;
 }
 
 function mergeNormalized(geometries) {
@@ -475,12 +568,68 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
   const pbrGrass = pbrSets?.grass || null;
   const pbrAsphalt = pbrSets?.asphalt || null;
   const pbrSidewalk = pbrSets?.sidewalk || null;
+  const pbrConcrete = pbrSets?.concrete || null;
 
   const texGrass = prepareTexture(pbrGrass?.map || textures.grass || null);
   const texPlaza = prepareTexture(textures.plaza || null);
+  const texConcrete = prepareTexture(pbrConcrete?.map || textures.sidewalk || null);
+  const texSoil = prepareTexture(textures.soil || null);
   const texAsphalt = prepareTexture(pbrAsphalt?.map || textures.asphalt || null);
   const texSidewalk = prepareTexture(pbrSidewalk?.map || textures.sidewalk || null);
   const texParking = prepareTexture(textures.parking || null);
+
+  const resolveLanduseMap = (texKey) => {
+    if (texKey === 'grass') return texGrass;
+    if (texKey === 'plaza') return texPlaza;
+    if (texKey === 'concrete') return texConcrete;
+    if (texKey === 'soil') return texSoil;
+    if (texKey === 'asphalt') return texAsphalt;
+    if (texKey === 'parking') return texParking || texAsphalt;
+    return texConcrete;
+  };
+
+  const resolveLanduseNormal = (texKey) => {
+    if (texKey === 'grass') return pbrGrass?.normalMap || null;
+    if (texKey === 'concrete') return pbrConcrete?.normalMap || null;
+    if (texKey === 'plaza') return pbrSidewalk?.normalMap || null;
+    if (texKey === 'parking') return pbrAsphalt?.normalMap || null;
+    if (texKey === 'soil') return pbrGrass?.normalMap || null;
+    return null;
+  };
+
+  const resolveLanduseRough = (texKey) => {
+    if (texKey === 'grass') return pbrGrass?.roughnessMap || textures.grass?.roughnessMap || null;
+    if (texKey === 'concrete') return pbrConcrete?.roughnessMap || null;
+    if (texKey === 'plaza') return pbrSidewalk?.roughnessMap || textures.plaza?.roughnessMap || null;
+    if (texKey === 'parking') return pbrAsphalt?.roughnessMap || textures.parking?.roughnessMap || null;
+    if (texKey === 'soil') return textures.soil?.roughnessMap || null;
+    return null;
+  };
+
+  // Helper so open D-100 ramp trenches carve cleanly out of GroundPlane & adjacent landuse
+  // while keeping covered tunnel roof deck (-74..-2) flush with surface cross streets.
+  const d100Cfg = terrain?.meta?.d100Underpass || {
+    xStart: -74.0,
+    xEnd: -2.0,
+    zCenter: 241.5,
+    rampLenM: 75.0,
+    depthM: 5.4,
+    halfWidthM: 16.0,
+  };
+  const d100CenterZAt = (x) => 241.0 + (x + 38.0) * 0.116;
+  const D100_MAINLINE_RE = /(?:841022980|841022982|987679858|987679859|987679861|987679862)/;
+  // Exact trench polygon culling footprint (wall-to-wall +-12.95m across -149..+73)
+  const isD100GroundTrench = (x, z) => {
+    if (x < d100Cfg.xStart - d100Cfg.rampLenM + 2 || x > d100Cfg.xEnd + d100Cfg.rampLenM - 2) return false;
+    return Math.abs(z - d100CenterZAt(x)) <= 12.95;
+  };
+  const isD100GroundCull = (x, z) => {
+    if (x < d100Cfg.xStart - d100Cfg.rampLenM - 2 || x > d100Cfg.xEnd + d100Cfg.rampLenM + 2) return false;
+    return Math.abs(z - d100CenterZAt(x)) <= 15.2;
+  };
+
+  const terrainSurfaceY = terrainY;
+  const terrainNormalFn = terrain?.loaded ? (x, z, target) => terrain.getTerrainNormal(x, z, target) : null;
 
   const areas = osmData?.areas || [];
   const waters = osmData?.waters || [];
@@ -488,49 +637,95 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
   const rings = boundaryRings || osmData?.boundaryRings || [];
 
   // ---------------------------------------------------------------------------
-  // 1. Subdivided DEM terrain ground mesh + soft distant horizon skirt
+  // 1. Subdivided DEM terrain ground mesh (PBR grass + slope rock) + horizon skirt
   // ---------------------------------------------------------------------------
-  const groundGeom = new THREE.PlaneGeometry(5200, 5200, terrainY ? 128 : 1, terrainY ? 128 : 1);
+  const groundSegs = terrainY ? 192 : 1;
+  const groundGeom = new THREE.PlaneGeometry(5200, 5200, groundSegs, groundSegs);
   groundGeom.rotateX(-Math.PI / 2);
   groundGeom.translate(300, LAYERS.ground, 0);
-  if (terrainY) {
+  {
     const gPos = groundGeom.attributes.position;
+    const gUv = groundGeom.attributes.uv;
+    const invGroundUv = 1 / 18;
+    const tmpN = new THREE.Vector3(0, 1, 0);
+    const gNorm = groundGeom.attributes.normal;
     for (let i = 0; i < gPos.count; i++) {
       const vx = gPos.getX(i);
       const vz = gPos.getZ(i);
-      gPos.setY(i, LAYERS.ground + terrainY(vx, vz));
+      if (terrainY) {
+        gPos.setY(i, LAYERS.ground + terrainY(vx, vz));
+      }
+      if (terrainNormalFn && gNorm) {
+        terrainNormalFn(vx, vz, tmpN);
+        gNorm.setXYZ(i, tmpN.x, tmpN.y, tmpN.z);
+      }
+      gUv.setXY(i, vx * invGroundUv, -vz * invGroundUv);
     }
     gPos.needsUpdate = true;
-    groundGeom.computeVertexNormals();
+    gUv.needsUpdate = true;
+    if (gNorm) gNorm.needsUpdate = true;
+    if (!terrainNormalFn) groundGeom.computeVertexNormals();
+
+    // Cull GroundPlane triangles overlapping the D-100 trench cutout so zero grass slopes enter tunnel;
+    // D100Underpass adds flush outer grass shoulder aprons from wallHalfW out to +-42m.
+    if (terrain?.loaded && groundGeom.index) {
+      const srcIdx = groundGeom.index.array;
+      const keptIdx = [];
+      for (let i = 0; i + 2 < srcIdx.length; i += 3) {
+        const i0 = srcIdx[i], i1 = srcIdx[i + 1], i2 = srcIdx[i + 2];
+        const cx = (gPos.getX(i0) + gPos.getX(i1) + gPos.getX(i2)) / 3;
+        const cz = (gPos.getZ(i0) + gPos.getZ(i1) + gPos.getZ(i2)) / 3;
+        if (isD100GroundCull(cx, cz)) continue;
+        keptIdx.push(i0, i1, i2);
+      }
+      groundGeom.setIndex(keptIdx);
+    }
   }
-  const groundMat = new THREE.MeshStandardMaterial({
-    color: 0x6c6850,
-    roughness: 0.97,
-    metalness: 0.0,
-  });
+
+  const groundMat = applyWorldSurfaceShader(
+    new THREE.MeshStandardMaterial({
+      color: texGrass ? 0xbec5aa : 0x6f7356,
+      map: texGrass || null,
+      normalMap: pbrGrass?.normalMap || null,
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      roughnessMap: pbrGrass?.roughnessMap || null,
+      roughness: pbrGrass?.roughnessMap ? 0.98 : 0.96,
+      metalness: 0.0,
+    }),
+    { mode: 'terrain', slopeRockTint: 0x766c5f, drySoilTint: 0x867c5a }
+  );
   const groundMesh = new THREE.Mesh(groundGeom, groundMat);
   groundMesh.receiveShadow = true;
   groundMesh.name = 'GroundPlane';
   group.add(groundMesh);
 
-  const horizonGeom = new THREE.RingGeometry(2350, 4800, 64, 1);
+  const horizonGeom = new THREE.RingGeometry(2350, 4900, 64, 2);
   horizonGeom.rotateX(-Math.PI / 2);
-  if (terrainY) {
+  {
     const hPos = horizonGeom.attributes.position;
+    const hUv = horizonGeom.attributes.uv;
     for (let i = 0; i < hPos.count; i++) {
-      hPos.setY(i, terrainY(hPos.getX(i), hPos.getZ(i)));
+      const vx = hPos.getX(i);
+      const vz = hPos.getZ(i);
+      if (terrainY) hPos.setY(i, terrainY(vx, vz));
+      hUv.setXY(i, vx / 42, -vz / 42);
     }
     hPos.needsUpdate = true;
+    hUv.needsUpdate = true;
     horizonGeom.computeVertexNormals();
   }
-  const horizonMat = new THREE.MeshStandardMaterial({
-    color: 0x50463c,
-    roughness: 0.98,
-    metalness: 0.0,
-    transparent: true,
-    opacity: 0.72,
-    depthWrite: false,
-  });
+  const horizonMat = applyWorldSurfaceShader(
+    new THREE.MeshStandardMaterial({
+      color: texGrass ? 0x8f947c : 0x5c5347,
+      map: texGrass || null,
+      roughness: 0.98,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.82,
+      depthWrite: false,
+    }),
+    { mode: 'terrain', slopeRockTint: 0x6a6157, drySoilTint: 0x766d54 }
+  );
   const horizonMesh = new THREE.Mesh(horizonGeom, horizonMat);
   horizonMesh.position.y = LAYERS.ground - 0.15;
   horizonMesh.receiveShadow = true;
@@ -538,7 +733,7 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
   group.add(horizonMesh);
 
   // ---------------------------------------------------------------------------
-  // 2. Landuse base & accent polygons (merged by material/kind)
+  // 2. Landuse base & accent polygons (DEM-subdivided + full PBR textures)
   // ---------------------------------------------------------------------------
   const areaPolygons = [];
   const baseBuckets = new Map();
@@ -578,33 +773,45 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
     }
   }
 
-  // Emit landuseBase merged meshes
+  // Emit landuseBase merged meshes (all categories PBR-textured + subdivided to DEM)
   for (const [kind, items] of baseBuckets.entries()) {
     const style = LANDUSE_BASE_STYLES[kind];
     items.sort((a, b) => b.polyArea - a.polyArea);
     const geoms = [];
     for (let i = 0; i < items.length; i++) {
-      // Tiny rank offset so smaller overlapping polygons sit cleanly above larger ones
       const rankBias = Math.min(0.002, (i / Math.max(1, items.length)) * 0.002);
       const g = buildPolygonGeometry(
         items[i].area.outer,
         items[i].area.holes,
         LAYERS.landuseBase + style.yOffset + rankBias,
-        18,
-        terrainY
+        style.uvScale || 14,
+        terrainSurfaceY,
+        terrainNormalFn,
+        24,
+        terrain?.loaded ? isD100GroundTrench : null
       );
       if (g) geoms.push(g);
     }
     const merged = mergeNormalized(geoms);
     if (!merged) continue;
-    const mat = new THREE.MeshStandardMaterial({
-      color: style.color,
-      roughness: style.roughness,
-      metalness: 0.0,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
+    const mapTex = resolveLanduseMap(style.tex);
+    const normalTex = resolveLanduseNormal(style.tex);
+    const roughTex = resolveLanduseRough(style.tex);
+    const mat = applyWorldSurfaceShader(
+      new THREE.MeshStandardMaterial({
+        color: style.color,
+        map: mapTex || null,
+        normalMap: normalTex || null,
+        normalScale: new THREE.Vector2(0.4, 0.4),
+        roughnessMap: roughTex || null,
+        roughness: roughTex ? 0.98 : style.roughness,
+        metalness: 0.0,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+      { mode: 'landuse' }
+    );
     const mesh = new THREE.Mesh(merged, mat);
     mesh.receiveShadow = true;
     mesh.name = `LanduseBase_${kind}`;
@@ -623,40 +830,35 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
         items[i].area.holes,
         style.y + rankBias,
         style.uvScale,
-        terrainY
+        terrainSurfaceY,
+        terrainNormalFn,
+        22,
+        terrain?.loaded ? isD100GroundTrench : null
       );
       if (g) geoms.push(g);
     }
     const merged = mergeNormalized(geoms);
     if (!merged) continue;
 
-    let mapTex = null;
-    if (style.tex === 'grass') mapTex = texGrass;
-    else if (style.tex === 'plaza') mapTex = texPlaza;
-    else if (style.tex === 'asphalt') mapTex = texAsphalt;
-    else if (style.tex === 'parking') mapTex = texParking || texAsphalt;
+    const mapTex = resolveLanduseMap(style.tex);
+    const normalTex = resolveLanduseNormal(style.tex);
+    const roughTex = resolveLanduseRough(style.tex);
 
-    // Use near-white tint when a pre-colored texture is bound so textures are never double-darkened
-    let matColor = style.color;
-    if (mapTex) {
-      if (style.tex === 'grass') matColor = 0xcad3be;
-      else if (style.tex === 'plaza') matColor = 0xe8e2d8;
-      else if (style.tex === 'parking') matColor = 0xcbd0d8;
-      else if (style.tex === 'asphalt') matColor = 0xffffff;
-    }
-
-    const mat = new THREE.MeshStandardMaterial({
-      color: matColor,
-      map: mapTex || null,
-      normalMap: style.tex === 'grass' ? pbrGrass?.normalMap || null : null,
-      normalScale: new THREE.Vector2(0.45, 0.45),
-      roughnessMap: style.tex === 'grass' ? pbrGrass?.roughnessMap || null : null,
-      roughness: style.tex === 'grass' && pbrGrass?.roughnessMap ? 1.0 : style.roughness,
-      metalness: 0.0,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
+    const mat = applyWorldSurfaceShader(
+      new THREE.MeshStandardMaterial({
+        color: style.color,
+        map: mapTex || null,
+        normalMap: normalTex || null,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        roughnessMap: roughTex || null,
+        roughness: roughTex ? 0.98 : style.roughness,
+        metalness: 0.0,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+      { mode: 'landuse' }
+    );
     const mesh = new THREE.Mesh(merged, mat);
     mesh.receiveShadow = true;
     mesh.name = `LanduseAccent_${kind}`;
@@ -809,7 +1011,7 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
     const capSegs = road.width >= 6.5 ? 12 : road.width >= 4.0 ? 10 : 8;
     const uvScale = ASPHALT_ROAD_TYPES.has(road.type) ? 4.5 : 3.5;
 
-    const isD100Tunnel = /841022980|841022982/.test(String(road.id || ''));
+    const isD100Tunnel = D100_MAINLINE_RE.test(String(road.id || ''));
     const acc = getRoadAcc(road, isD100Tunnel);
     if (road.drivable) {
       drivableRoads.push({
@@ -882,6 +1084,7 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
         oneway: road.oneway,
         roadId: road.id,
         segIndex,
+        isD100Tunnel,
       };
       roadSegments.push(segRecord);
       if (road.drivable) {
@@ -928,6 +1131,9 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
+    if (entry.matKind === 'asphalt') {
+      applyWorldSurfaceShader(mat, { mode: 'asphalt' });
+    }
     const mesh = new THREE.Mesh(geom, mat);
     mesh.receiveShadow = true;
     mesh.name = `Roads_${key}`;
@@ -951,6 +1157,13 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
   for (let i = 0; i < drivableSegments.length; i++) {
     const seg = drivableSegments[i];
     if (!seg.sidewalk) continue;
+    if (seg.isD100Tunnel) {
+      const segMinX = Math.min(seg.a.x, seg.b.x);
+      const segMaxX = Math.max(seg.a.x, seg.b.x);
+      if (segMaxX >= d100Cfg.xStart - d100Cfg.rampLenM - 4 && segMinX <= d100Cfg.xEnd + d100Cfg.rampLenM + 4) {
+        continue;
+      }
+    }
     const swWidth = SIDEWALK_WIDTHS[seg.type] || 1.6;
     const hw = seg.width * 0.5;
     const rx = -seg.dirZ;
@@ -1065,8 +1278,12 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
 
   if (curbFaceAcc.hasData) {
     const curbMat = new THREE.MeshStandardMaterial({
-      color: 0x857c71,
-      roughness: 0.92,
+      color: texConcrete || texSidewalk ? 0xcac3b8 : 0x857c71,
+      map: texConcrete || texSidewalk || null,
+      normalMap: pbrConcrete?.normalMap || pbrSidewalk?.normalMap || null,
+      normalScale: new THREE.Vector2(0.4, 0.4),
+      roughnessMap: pbrConcrete?.roughnessMap || pbrSidewalk?.roughnessMap || null,
+      roughness: pbrConcrete?.roughnessMap ? 0.95 : 0.9,
       metalness: 0.02,
     });
     const curbMesh = new THREE.Mesh(curbFaceAcc.toBufferGeometry(), curbMat);
@@ -1076,10 +1293,303 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
   }
 
   // ---------------------------------------------------------------------------
+  // 5b. D-100 Underpass retaining walls, portal lintels, overpass deck & lighting
+  // ---------------------------------------------------------------------------
+  if (terrain?.loaded) {
+    const underpassGroup = new THREE.Group();
+    underpassGroup.name = 'D100Underpass';
+    const xWestRamp = d100Cfg.xStart - d100Cfg.rampLenM;
+    const xPortalW = d100Cfg.xStart;
+    const xPortalE = d100Cfg.xEnd;
+    const xEastRamp = d100Cfg.xEnd + d100Cfg.rampLenM;
+    const wallHalfW = 13.0;
+
+    const retWallAcc = new GeometryAccumulator(null);
+    const copingAcc = new GeometryAccumulator(null);
+    const floorAcc = new GeometryAccumulator(null);
+    const outerApronAcc = new GeometryAccumulator(null);
+    const soffitAcc = new GeometryAccumulator(null);
+    const deckTopAcc = new GeometryAccumulator(null);
+    const stripeAcc = new GeometryAccumulator(null);
+    const lightAcc = new GeometryAccumulator(null);
+
+    const pushSlopedUpQuad = (acc, ax, ay, az0, az1, bx, by, bz0, bz1, uvScale = 8.0, swapOrder = false) => {
+      const inv = 1 / uvScale;
+      if (!swapOrder) {
+        acc.pushVertex(ax, ay, az0, 0, 1, 0, ax * inv, -az0 * inv);
+        acc.pushVertex(ax, ay, az1, 0, 1, 0, ax * inv, -az1 * inv);
+        acc.pushVertex(bx, by, bz1, 0, 1, 0, bx * inv, -bz1 * inv);
+        acc.pushVertex(ax, ay, az0, 0, 1, 0, ax * inv, -az0 * inv);
+        acc.pushVertex(bx, by, bz1, 0, 1, 0, bx * inv, -bz1 * inv);
+        acc.pushVertex(bx, by, bz0, 0, 1, 0, bx * inv, -bz0 * inv);
+      } else {
+        acc.pushVertex(ax, ay, az1, 0, 1, 0, ax * inv, -az1 * inv);
+        acc.pushVertex(ax, ay, az0, 0, 1, 0, ax * inv, -az0 * inv);
+        acc.pushVertex(bx, by, bz0, 0, 1, 0, bx * inv, -bz0 * inv);
+        acc.pushVertex(ax, ay, az1, 0, 1, 0, ax * inv, -az1 * inv);
+        acc.pushVertex(bx, by, bz0, 0, 1, 0, bx * inv, -bz0 * inv);
+        acc.pushVertex(bx, by, bz1, 0, 1, 0, bx * inv, -bz1 * inv);
+      }
+    };
+
+    const emitRetainingRun = (x0, x1, stepM = 6) => {
+      const steps = Math.max(1, Math.ceil((x1 - x0) / stepM));
+      for (let s = 0; s < steps; s++) {
+        const ax = x0 + ((x1 - x0) * s) / steps;
+        const bx = x0 + ((x1 - x0) * (s + 1)) / steps;
+        const isPortalZone = ax >= xPortalW - 0.5 && bx <= xPortalE + 0.5;
+        const zcA = d100CenterZAt(ax);
+        const zcB = d100CenterZAt(bx);
+        const floorOffA = terrain.getD100TunnelOffset(ax, zcA);
+        const floorOffB = terrain.getD100TunnelOffset(bx, zcB);
+
+        // Smoothly sloped concrete/sub-base roadbed floor wall-to-wall under carriageways
+        const bedYA = terrainY(ax, zcA) + floorOffA + LAYERS.roadMajor - 0.10;
+        const bedYB = terrainY(bx, zcB) + floorOffB + LAYERS.roadMajor - 0.10;
+        pushSlopedUpQuad(floorAcc, ax, bedYA, zcA - wallHalfW, zcA + wallHalfW, bx, bedYB, zcB - wallHalfW, zcB + wallHalfW, 8.0);
+
+        for (const side of [-1, 1]) {
+          const az = zcA + side * wallHalfW;
+          const bz = zcB + side * wallHalfW;
+          const yBotA = terrainY(ax, az) + floorOffA - 1.4;
+          const yBotB = terrainY(bx, bz) + floorOffB - 1.4;
+          const yTopA = terrainY(ax, az) + (isPortalZone ? 0.35 : 0.72);
+          const yTopB = terrainY(bx, bz) + (isPortalZone ? 0.35 : 0.72);
+          if (Math.max(yTopA - yBotA, yTopB - yBotB) >= 0.7) {
+            const segLen = Math.hypot(bx - ax, bz - az) || 1;
+            const uLen = segLen / 4.0;
+            const vAvg = ((yTopA - yBotA) + (yTopB - yBotB)) * 0.5 / 4.0;
+            const nx = 0;
+            const nz = -side;
+
+            if (side > 0) {
+              retWallAcc.pushVertex(ax, yBotA, az, nx, 0, nz, 0, 0);
+              retWallAcc.pushVertex(ax, yTopA, az, nx, 0, nz, 0, vAvg);
+              retWallAcc.pushVertex(bx, yTopB, bz, nx, 0, nz, uLen, vAvg);
+              retWallAcc.pushVertex(ax, yBotA, az, nx, 0, nz, 0, 0);
+              retWallAcc.pushVertex(bx, yTopB, bz, nx, 0, nz, uLen, vAvg);
+              retWallAcc.pushVertex(bx, yBotB, bz, nx, 0, nz, uLen, 0);
+            } else {
+              retWallAcc.pushVertex(ax, yBotA, az, nx, 0, nz, 0, 0);
+              retWallAcc.pushVertex(bx, yTopB, bz, nx, 0, nz, uLen, vAvg);
+              retWallAcc.pushVertex(ax, yTopA, az, nx, 0, nz, 0, vAvg);
+              retWallAcc.pushVertex(ax, yBotA, az, nx, 0, nz, 0, 0);
+              retWallAcc.pushVertex(bx, yBotB, bz, nx, 0, nz, uLen, 0);
+              retWallAcc.pushVertex(bx, yTopB, bz, nx, 0, nz, uLen, vAvg);
+            }
+
+            const cw = isPortalZone ? 0.65 : 2.2;
+            const outZ0 = az + side * cw;
+            const outZ1 = bz + side * cw;
+            pushSlopedUpQuad(copingAcc, ax, yTopA, az, outZ0, bx, yTopB, bz, outZ1, 4.0, side < 0);
+          }
+
+          // Watertight exterior grass apron from retaining wall outward to cover culled GroundPlane strip
+          const apInZ0 = zcA + side * wallHalfW;
+          const apInZ1 = zcB + side * wallHalfW;
+          const apOutZ0 = zcA + side * 42.0;
+          const apOutZ1 = zcB + side * 42.0;
+          const apYA = terrainY(ax, apInZ0) + LAYERS.ground;
+          const apYB = terrainY(bx, apInZ1) + LAYERS.ground;
+          pushSlopedUpQuad(outerApronAcc, ax, apYA, apInZ0, apOutZ0, bx, apYB, apInZ1, apOutZ1, 18.0, side < 0);
+        }
+
+        // Low concrete New Jersey center divider median down D-100 center (smoothly sloped)
+        if (floorOffA < -0.5 || floorOffB < -0.5) {
+          const medHalfW = 0.72;
+          const mBotA = terrainY(ax, zcA) + floorOffA - 0.35;
+          const mBotB = terrainY(bx, zcB) + floorOffB - 0.35;
+          const mTopA = terrainY(ax, zcA) + floorOffA + 0.85;
+          const mTopB = terrainY(bx, zcB) + floorOffB + 0.85;
+          const segLen = Math.hypot(bx - ax, zcB - zcA) || 1;
+          const uLen = segLen / 3.0;
+          for (const ms of [-1, 1]) {
+            const mzA = zcA + ms * medHalfW;
+            const mzB = zcB + ms * medHalfW;
+            retWallAcc.pushVertex(ax, mBotA, mzA, 0, 0, ms, 0, 0);
+            retWallAcc.pushVertex(ax, mTopA, mzA, 0, 0, ms, 0, 0.35);
+            retWallAcc.pushVertex(bx, mTopB, mzB, 0, 0, ms, uLen, 0.35);
+            retWallAcc.pushVertex(ax, mBotA, mzA, 0, 0, ms, 0, 0);
+            retWallAcc.pushVertex(bx, mTopB, mzB, 0, 0, ms, uLen, 0.35);
+            retWallAcc.pushVertex(bx, mBotB, mzB, 0, 0, ms, uLen, 0);
+          }
+          pushSlopedUpQuad(copingAcc, ax, mTopA, zcA - medHalfW, zcA + medHalfW, bx, mTopB, zcB - medHalfW, zcB + medHalfW, 3.0);
+        }
+      }
+    };
+
+    emitRetainingRun(xWestRamp - 8, xEastRamp + 8, 6);
+
+    if (floorAcc.hasData) {
+      const fMat = new THREE.MeshStandardMaterial({
+        color: 0x45474d,
+        map: texAsphalt || texConcrete || null,
+        roughness: 0.94,
+        metalness: 0.02,
+      });
+      const m = new THREE.Mesh(floorAcc.toBufferGeometry(), fMat);
+      m.receiveShadow = true;
+      m.name = 'D100TunnelFloor';
+      underpassGroup.add(m);
+    }
+    if (outerApronAcc.hasData) {
+      const aMesh = new THREE.Mesh(outerApronAcc.toBufferGeometry(), groundMat);
+      aMesh.receiveShadow = true;
+      aMesh.name = 'D100OuterGroundApron';
+      underpassGroup.add(aMesh);
+    }
+
+    // Enclosed D-100 tunnel soffit underside + top overpass deck slab (terrainY - 0.02m)
+    const tunSteps = 12;
+    for (let s = 0; s < tunSteps; s++) {
+      const ax = xPortalW + ((xPortalE - xPortalW) * s) / tunSteps;
+      const bx = xPortalW + ((xPortalE - xPortalW) * (s + 1)) / tunSteps;
+      const zcA = d100CenterZAt(ax);
+      const zcB = d100CenterZAt(bx);
+      const ceilYA = terrainY(ax, zcA) - 1.12;
+      const ceilYB = terrainY(bx, zcB) - 1.12;
+      const topYA = terrainY(ax, zcA) - 0.02;
+      const topYB = terrainY(bx, zcB) - 0.02;
+      const u0 = (ax - xPortalW) / 6.0;
+      const u1 = (bx - xPortalW) / 6.0;
+      const deckHalfW = 14.5;
+
+      // Top overpass surface bridging seamlessly between GroundPlane edges under surface roads
+      pushSlopedUpQuad(deckTopAcc, ax, topYA, zcA - deckHalfW, zcA + deckHalfW, bx, topYB, zcB - deckHalfW, zcB + deckHalfW, 8.0);
+
+      // Downward-facing ceiling soffit (-Y normal)
+      soffitAcc.pushVertex(ax, ceilYA, zcA - wallHalfW, 0, -1, 0, u0, 0);
+      soffitAcc.pushVertex(ax, ceilYA, zcA + wallHalfW, 0, -1, 0, u0, wallHalfW * 0.35);
+      soffitAcc.pushVertex(bx, ceilYB, zcB + wallHalfW, 0, -1, 0, u1, wallHalfW * 0.35);
+      soffitAcc.pushVertex(ax, ceilYA, zcA - wallHalfW, 0, -1, 0, u0, 0);
+      soffitAcc.pushVertex(bx, ceilYB, zcB + wallHalfW, 0, -1, 0, u1, wallHalfW * 0.35);
+      soffitAcc.pushVertex(bx, ceilYB, zcB - wallHalfW, 0, -1, 0, u1, 0);
+
+      // Warm ceiling light strip along tunnel lanes
+      if (s % 2 === 0) {
+        for (const laneZ of [-5.5, 5.5]) {
+          const lzA = zcA + laneZ;
+          const lzB = zcB + laneZ;
+          lightAcc.pushVertex(ax + 0.5, ceilYA - 0.04, lzA - 0.32, 0, -1, 0, 0, 0);
+          lightAcc.pushVertex(ax + 0.5, ceilYA - 0.04, lzA + 0.32, 0, -1, 0, 0, 1);
+          lightAcc.pushVertex(bx - 0.5, ceilYB - 0.04, lzB + 0.32, 0, -1, 0, 1, 1);
+          lightAcc.pushVertex(ax + 0.5, ceilYA - 0.04, lzA - 0.32, 0, -1, 0, 0, 0);
+          lightAcc.pushVertex(bx - 0.5, ceilYB - 0.04, lzB + 0.32, 0, -1, 0, 1, 1);
+          lightAcc.pushVertex(bx - 0.5, ceilYB - 0.04, lzB - 0.32, 0, -1, 0, 1, 0);
+        }
+      }
+    }
+
+    // West & East concrete portal headwalls
+    for (const [px, nxSign] of [[xPortalW, -1], [xPortalE, 1]]) {
+      const zc = d100CenterZAt(px);
+      const yBottom = terrainY(px, zc) - 1.12;
+      const yTop = terrainY(px, zc) + 0.45;
+      retWallAcc.addVerticalQuad(
+        px, zc - wallHalfW - 0.5,
+        px, zc + wallHalfW + 0.5,
+        yBottom, yTop,
+        nxSign, 0, 4.0
+      );
+      stripeAcc.addVerticalQuad(
+        px + nxSign * 0.05, zc - wallHalfW,
+        px + nxSign * 0.05, zc + wallHalfW,
+        yBottom, yBottom + 0.28,
+        nxSign, 0, 3.0
+      );
+    }
+
+    if (retWallAcc.hasData) {
+      const wallMat = new THREE.MeshStandardMaterial({
+        color: 0xd0cbc2,
+        map: textures.concreteWall?.map || texConcrete || null,
+        normalMap: pbrConcrete?.normalMap || null,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughnessMap: textures.concreteWall?.roughnessMap || pbrConcrete?.roughnessMap || null,
+        roughness: 0.94,
+        metalness: 0.02,
+        side: THREE.DoubleSide,
+      });
+      const m = new THREE.Mesh(retWallAcc.toBufferGeometry(), wallMat);
+      m.receiveShadow = true;
+      m.castShadow = true;
+      m.name = 'D100RetainingWalls';
+      underpassGroup.add(m);
+    }
+    if (copingAcc.hasData) {
+      const capMat = new THREE.MeshStandardMaterial({
+        color: 0xb7b2aa,
+        map: texConcrete || null,
+        roughness: 0.88,
+        metalness: 0.04,
+      });
+      const m = new THREE.Mesh(copingAcc.toBufferGeometry(), capMat);
+      m.receiveShadow = true;
+      m.name = 'D100ParapetCoping';
+      underpassGroup.add(m);
+    }
+    if (deckTopAcc.hasData) {
+      const deckMat = new THREE.MeshStandardMaterial({
+        color: 0xbcb5a8,
+        map: texConcrete || texPlaza || null,
+        normalMap: pbrConcrete?.normalMap || null,
+        roughnessMap: pbrConcrete?.roughnessMap || null,
+        roughness: 0.94,
+        metalness: 0.02,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+      const m = new THREE.Mesh(deckTopAcc.toBufferGeometry(), deckMat);
+      m.receiveShadow = true;
+      m.name = 'D100OverpassDeck';
+      underpassGroup.add(m);
+    }
+    if (soffitAcc.hasData) {
+      const sofMat = new THREE.MeshStandardMaterial({
+        color: 0xa4a19b,
+        map: textures.tunnelSoffit?.map || texConcrete || null,
+        normalMap: pbrConcrete?.normalMap || null,
+        roughnessMap: textures.tunnelSoffit?.roughnessMap || pbrConcrete?.roughnessMap || null,
+        roughness: 0.92,
+        metalness: 0.05,
+        side: THREE.DoubleSide,
+      });
+      const m = new THREE.Mesh(soffitAcc.toBufferGeometry(), sofMat);
+      m.receiveShadow = true;
+      m.name = 'D100TunnelSoffit';
+      underpassGroup.add(m);
+    }
+    if (stripeAcc.hasData) {
+      const stMat = new THREE.MeshStandardMaterial({
+        color: 0xe6b53a,
+        roughness: 0.55,
+        metalness: 0.15,
+      });
+      const m = new THREE.Mesh(stripeAcc.toBufferGeometry(), stMat);
+      m.name = 'D100PortalClearanceBand';
+      underpassGroup.add(m);
+    }
+    if (lightAcc.hasData) {
+      const lMat = new THREE.MeshBasicMaterial({
+        color: 0xffd896,
+        side: THREE.DoubleSide,
+      });
+      const m = new THREE.Mesh(lightAcc.toBufferGeometry(), lMat);
+      m.name = 'D100TunnelLights';
+      underpassGroup.add(m);
+    }
+
+    group.add(underpassGroup);
+  }
+
+  // ---------------------------------------------------------------------------
   // 6. Lane markings (dashed center lines, double yellow on trunks, edge lines)
   // ---------------------------------------------------------------------------
   const whiteMarkAcc = new GeometryAccumulator(terrainY);
+  const whiteTunnelMarkAcc = new GeometryAccumulator(tunnelRoadY);
   const yellowMarkAcc = new GeometryAccumulator(terrainY);
+  const yellowTunnelMarkAcc = new GeometryAccumulator(tunnelRoadY);
 
   const emitLineStrip = (acc, seg, lateralOffset, lineWidth, y, isDashed) => {
     const hw = lineWidth * 0.5;
@@ -1119,33 +1629,35 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
     const seg = drivableSegments[i];
     const markY = seg.layer + LAYERS.roadMarkingOffset;
     const hw = seg.width * 0.5;
+    const wAcc = seg.isD100Tunnel ? whiteTunnelMarkAcc : whiteMarkAcc;
+    const yAcc = seg.isD100Tunnel ? yellowTunnelMarkAcc : yellowMarkAcc;
 
     if (seg.lanes >= 2 && seg.width >= 6.8) {
       if ((seg.type === 'trunk' || seg.type === 'primary') && seg.lanes >= 3 && !seg.oneway) {
-        emitLineStrip(yellowMarkAcc, seg, -0.14, 0.12, markY, false);
-        emitLineStrip(yellowMarkAcc, seg, 0.14, 0.12, markY, false);
+        emitLineStrip(yAcc, seg, -0.14, 0.12, markY, false);
+        emitLineStrip(yAcc, seg, 0.14, 0.12, markY, false);
         // Additional dashed lane dividers
         const laneW = seg.width / seg.lanes;
         for (let k = 1; k < seg.lanes; k++) {
           const off = -hw + k * laneW;
           if (Math.abs(off) < 0.8) continue;
-          emitLineStrip(whiteMarkAcc, seg, off, 0.12, markY, true);
+          emitLineStrip(wAcc, seg, off, 0.12, markY, true);
         }
       } else if (seg.oneway && seg.lanes >= 2) {
         const laneW = seg.width / seg.lanes;
         for (let k = 1; k < seg.lanes; k++) {
           const off = -hw + k * laneW;
-          emitLineStrip(whiteMarkAcc, seg, off, 0.13, markY, true);
+          emitLineStrip(wAcc, seg, off, 0.13, markY, true);
         }
       } else {
-        emitLineStrip(whiteMarkAcc, seg, 0, 0.15, markY, true);
+        emitLineStrip(wAcc, seg, 0, 0.15, markY, true);
       }
     }
 
     if (EDGE_LINE_TYPES.has(seg.type) && seg.width >= 6.4) {
       const edgeOff = hw - 0.36;
-      emitLineStrip(whiteMarkAcc, seg, -edgeOff, 0.14, markY, false);
-      emitLineStrip(whiteMarkAcc, seg, edgeOff, 0.14, markY, false);
+      emitLineStrip(wAcc, seg, -edgeOff, 0.14, markY, false);
+      emitLineStrip(wAcc, seg, edgeOff, 0.14, markY, false);
     }
   }
 
@@ -1250,31 +1762,43 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
     }
   }
 
-  if (whiteMarkAcc.hasData) {
+  const whiteGeoms = [];
+  if (whiteMarkAcc.hasData) whiteGeoms.push(whiteMarkAcc.toBufferGeometry());
+  if (whiteTunnelMarkAcc.hasData) whiteGeoms.push(whiteTunnelMarkAcc.toBufferGeometry());
+  const mergedWhiteMarks = mergeNormalized(whiteGeoms);
+  if (mergedWhiteMarks) {
     const whiteMat = new THREE.MeshStandardMaterial({
-      color: 0xede3cf,
-      roughness: 0.8,
+      color: 0xe5ddc8,
+      normalMap: pbrAsphalt?.normalMap || null,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughness: 0.74,
       metalness: 0.0,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
-    const m = new THREE.Mesh(whiteMarkAcc.toBufferGeometry(), whiteMat);
+    const m = new THREE.Mesh(mergedWhiteMarks, whiteMat);
     m.receiveShadow = true;
     m.name = 'LaneMarkingsWhite';
     group.add(m);
   }
 
-  if (yellowMarkAcc.hasData) {
+  const yellowGeoms = [];
+  if (yellowMarkAcc.hasData) yellowGeoms.push(yellowMarkAcc.toBufferGeometry());
+  if (yellowTunnelMarkAcc.hasData) yellowGeoms.push(yellowTunnelMarkAcc.toBufferGeometry());
+  const mergedYellowMarks = mergeNormalized(yellowGeoms);
+  if (mergedYellowMarks) {
     const yellowMat = new THREE.MeshStandardMaterial({
-      color: 0xe6b552,
-      roughness: 0.78,
+      color: 0xe2af48,
+      normalMap: pbrAsphalt?.normalMap || null,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughness: 0.74,
       metalness: 0.0,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
-    const m = new THREE.Mesh(yellowMarkAcc.toBufferGeometry(), yellowMat);
+    const m = new THREE.Mesh(mergedYellowMarks, yellowMat);
     m.receiveShadow = true;
     m.name = 'LaneMarkingsYellow';
     group.add(m);
@@ -1282,8 +1806,10 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
 
   if (crosswalkAcc.hasData) {
     const cwMat = new THREE.MeshStandardMaterial({
-      color: 0xf0e6d2,
-      roughness: 0.82,
+      color: 0xe6decb,
+      normalMap: pbrAsphalt?.normalMap || null,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughness: 0.76,
       metalness: 0.0,
       polygonOffset: true,
       polygonOffsetFactor: -3,
@@ -1426,22 +1952,32 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
     return bestName;
   }
 
-  function getRoadHeightAt(x, z) {
+  function getRoadHeightAt(x, z, preferredRefY = null) {
     const candidates = allRoadsGrid.queryRadius(x, z, 18);
-    let topY = -Infinity;
-    let isTunnel = false;
+    const groundBase = terrainY ? terrainY(x, z) : 0;
+    const hasPref = Number.isFinite(preferredRefY);
+    let bestY = -Infinity;
+    let bestDiff = Infinity;
+
     for (let i = 0; i < candidates.length; i++) {
       const seg = roadSegments[candidates[i]];
       const hw = seg.width * 0.5 + 0.05;
       const { distSq } = distToSegmentSq(x, z, seg);
-      if (distSq <= hw * hw && seg.layer > topY) {
-        topY = seg.layer;
-        isTunnel = /841022980|841022982/.test(String(seg.roadId || ''));
+      if (distSq > hw * hw) continue;
+      const candY =
+        seg.layer + groundBase + (seg.isD100Tunnel && terrain ? terrain.getD100TunnelOffset(x, z) : 0);
+      if (hasPref) {
+        const diff = Math.abs(candY - preferredRefY);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestY = candY;
+        }
+      } else if (candY > bestY) {
+        bestY = candY;
       }
     }
-    const base = topY > -Infinity ? topY : LAYERS.ground;
-    if (!terrainY) return base;
-    return base + terrainY(x, z) + (isTunnel ? terrain.getD100TunnelOffset(x, z) : 0);
+    if (bestY > -Infinity) return bestY;
+    return LAYERS.ground + groundBase;
   }
 
   /**

@@ -146,11 +146,11 @@ function createSunsetSkyMaterial(sunDirection, enableClouds = true) {
     uniforms: {
       uSunDir: { value: sunDirection.clone().normalize() },
       uTime: { value: 0 },
-      uHorizonColor: { value: new THREE.Color('#f7be84') },
-      uCoralColor: { value: new THREE.Color('#e2997f') },
-      uMauveColor: { value: new THREE.Color('#707ba3') },
-      uZenithColor: { value: new THREE.Color('#243866') },
-      uGroundBounceColor: { value: new THREE.Color('#5a4e46') },
+      uHorizonColor: { value: new THREE.Color('#f6b778') },
+      uCoralColor: { value: new THREE.Color('#df9174') },
+      uMauveColor: { value: new THREE.Color('#64729e') },
+      uZenithColor: { value: new THREE.Color('#1d305c') },
+      uGroundBounceColor: { value: new THREE.Color('#544840') },
       uSunColor: { value: new THREE.Color(SUNSET_COLORS.sun) },
       uEnableClouds: { value: enableClouds ? 1.0 : 0.0 },
     },
@@ -231,7 +231,7 @@ export function createAtmosphere(renderer, scene, camera) {
   scene.add(sunLight.target);
 
   // Natural cool-neutral atmospheric sky fill light so shadowed facades, cars, and asphalt stay realistic
-  const fillLight = new THREE.DirectionalLight(0xb5c3d8, 0.98);
+  const fillLight = new THREE.DirectionalLight(0xb2c4df, 0.92);
   fillLight.name = 'TwilightFillLight';
   fillLight.castShadow = false;
   fillLight.position.set(-sunDirection.x, 0.65, -sunDirection.z).normalize().multiplyScalar(220);
@@ -241,7 +241,7 @@ export function createAtmosphere(renderer, scene, camera) {
   const hemiLight = new THREE.HemisphereLight(
     SUNSET_COLORS.hemiSky,
     SUNSET_COLORS.hemiGround,
-    1.14
+    1.10
   );
   hemiLight.name = 'SunsetHemiLight';
   scene.add(hemiLight);
@@ -260,9 +260,9 @@ export function createAtmosphere(renderer, scene, camera) {
 
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(width, height),
-    0.20, // strength (cleaner highlights, less foggy halo)
-    0.34, // radius
-    0.92  // threshold
+    0.18, // crisp sun/lamp highlight halo without milky haze
+    0.32,
+    0.91
   );
   composer.addPass(bloomPass);
 

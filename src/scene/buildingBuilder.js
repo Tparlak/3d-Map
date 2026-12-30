@@ -292,11 +292,16 @@ function computeBuildingHeightWithSource(b, area, rand, realFacadeHeights, extHe
   if (area <= 150) {
     return res(6.5 + rand() * 6.5); // 6.5–13.0m
   }
-  // Larger residential/mixed block (> 150 m²), with occasional 6-story block
+  // Coarse oversized Bing-traced polygons (>= 480 m² without explicit OSM/Overture levels):
+  // keep neighborhood low/mid-rise scale so huge compound footprints don't tower over mosques
+  if (area >= 480) {
+    return res(6.8 + rand() * 3.4); // 6.8–10.2m (2–3 stories)
+  }
+  // Medium-large residential/mixed block (150–480 m²), with occasional 6-story block
   if (rand() < 0.16) {
     return res(18.2 + rand() * 2.2); // 6-story block
   }
-  return res(10.0 + rand() * 8.5); // 10.0–18.5m
+  return res(10.0 + rand() * 8.0); // 10.0–18.0m
 }
 
 // Fast triangle-array builder so we don't allocate thousands of tiny BufferGeometries per wall
@@ -664,8 +669,18 @@ function addPyramidalRoof(outer, cx, cz, roofY, peakH, builder, tileScale = 4.2)
   }
 }
 
-// Add Turkish balcony (concrete slab + thin railing) along an eligible outward facade edge
-function addBalconyOnEdge(a, b, yFloor, width, depth, concreteBuilder, railBuilder) {
+// Add slim Turkish balcony (thin concrete slab + corner/mid posts + handrail + glass or spindle infill)
+function addBalconyOnEdge(
+  a,
+  b,
+  yFloor,
+  width,
+  depth,
+  concreteBuilder,
+  railBuilder,
+  glassBuilder = null,
+  useGlass = false
+) {
   const dx = b.x - a.x;
   const dz = b.z - a.z;
   const len = Math.hypot(dx, dz);
@@ -678,23 +693,103 @@ function addBalconyOnEdge(a, b, yFloor, width, depth, concreteBuilder, railBuild
   const mx = (a.x + b.x) * 0.5 + nx * (depth * 0.5);
   const mz = (a.z + b.z) * 0.5 + nz * (depth * 0.5);
 
-  // Concrete floor slab
-  concreteBuilder.addOrientedBox(mx, yFloor + 0.09, mz, width, 0.18, depth, ux, uz, 0.3);
+  const slabH = 0.14;
+  // Thin concrete floor slab + subtle drip-edge soffit
+  concreteBuilder.addOrientedBox(mx, yFloor + slabH * 0.5, mz, width, slabH, depth, ux, uz, 0.3);
 
-  // Front railing bar/panel + two thin side panels
-  const railH = 0.92;
-  const railY = yFloor + 0.18 + railH * 0.5;
-  const fx = mx + nx * (depth * 0.5 - 0.05);
-  const fz = mz + nz * (depth * 0.5 - 0.05);
-  railBuilder.addOrientedBox(fx, railY, fz, width, railH, 0.07, ux, uz, 0.5);
+  // Slim architectural handrail + corner/mid vertical posts
+  const railH = 0.88;
+  const postBaseY = yFloor + slabH;
+  const topBarY = postBaseY + railH;
+  const fx = mx + nx * (depth * 0.5 - 0.04);
+  const fz = mz + nz * (depth * 0.5 - 0.04);
 
-  // Side railing panels
+  // Top handrail (front + two returns)
+  railBuilder.addOrientedBox(fx, topBarY, fz, width, 0.045, 0.05, ux, uz, 0.5);
   for (const side of [-1, 1]) {
-    const sx = mx + ux * (side * (width * 0.5 - 0.04));
-    const sz = mz + uz * (side * (width * 0.5 - 0.04));
-    railBuilder.addOrientedBox(sx, railY, sz, 0.07, railH, depth, ux, uz, 0.5);
+    const sx = mx + ux * (side * (width * 0.5 - 0.035));
+    const sz = mz + uz * (side * (width * 0.5 - 0.035));
+    railBuilder.addOrientedBox(sx, topBarY, sz, 0.045, 0.045, depth, ux, uz, 0.5);
+    // Corner post
+    railBuilder.addOrientedBox(
+      sx + nx * (depth * 0.5 - 0.04),
+      postBaseY + railH * 0.5,
+      sz + nz * (depth * 0.5 - 0.04),
+      0.042,
+      railH,
+      0.042,
+      ux,
+      uz,
+      0.5
+    );
+  }
+
+  if (useGlass && glassBuilder) {
+    const panelH = railH - 0.10;
+    const panelY = postBaseY + panelH * 0.5 + 0.04;
+    glassBuilder.addOrientedBox(fx, panelY, fz, width - 0.08, panelH, 0.025, ux, uz, 0.4);
+    for (const side of [-1, 1]) {
+      const sx = mx + ux * (side * (width * 0.5 - 0.035));
+      const sz = mz + uz * (side * (width * 0.5 - 0.035));
+      glassBuilder.addOrientedBox(sx, panelY, sz, 0.025, panelH, depth - 0.06, ux, uz, 0.4);
+    }
+  } else {
+    // Slim intermediate vertical spindles + lower safety bar
+    railBuilder.addOrientedBox(fx, postBaseY + 0.12, fz, width - 0.06, 0.026, 0.026, ux, uz, 0.5);
+    const numSpindles = Math.max(3, Math.floor(width / 0.45));
+    for (let k = 1; k < numSpindles; k++) {
+      const uOff = -width * 0.5 + (width * k) / numSpindles;
+      railBuilder.addOrientedBox(
+        fx + ux * uOff,
+        postBaseY + railH * 0.5,
+        fz + uz * uOff,
+        0.024,
+        railH - 0.06,
+        0.024,
+        ux,
+        uz,
+        0.5
+      );
+    }
   }
   return true;
+}
+
+// Slim overhanging roof cornice / floor-belt course on eligible building edge
+function addEdgeCornice(a, b, yPos, proj, height, builder) {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 2.2) return;
+  const ux = dx / len;
+  const uz = dz / len;
+  const nx = -uz;
+  const nz = ux;
+  const mx = (a.x + b.x) * 0.5 + nx * (proj * 0.45);
+  const mz = (a.z + b.z) * 0.5 + nz * (proj * 0.45);
+  builder.addOrientedBox(mx, yPos, mz, len + proj * 0.6, height, proj, ux, uz, 0.35);
+}
+
+// Vertical rainwater downspout along building corner
+function addDownspout(pt, nextPt, y0, y1, builder) {
+  const dx = nextPt.x - pt.x;
+  const dz = nextPt.z - pt.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 3.0 || y1 - y0 < 4.0) return;
+  const ux = dx / len;
+  const uz = dz / len;
+  const nx = -uz;
+  const nz = ux;
+  const px = pt.x + ux * 0.35 + nx * 0.065;
+  const pz = pt.z + uz * 0.35 + nz * 0.065;
+  builder.addOrientedBox(px, (y0 + y1) * 0.5, pz, 0.085, y1 - y0, 0.085, ux, uz, 0.5);
+}
+
+// Residential rooftop masonry chimney + cap
+function addRoofChimney(x, y, z, ux, uz, shaftBuilder, capBuilder) {
+  const h = 1.15;
+  shaftBuilder.addOrientedBox(x, y + h * 0.5, z, 0.48, h, 0.48, ux, uz, 0.5);
+  capBuilder.addOrientedBox(x, y + h + 0.04, z, 0.62, 0.08, 0.62, ux, uz, 0.5);
 }
 
 // Add Turkish rooftop solar water heater (güneş enerjisi)
@@ -732,71 +827,235 @@ function addSolarWaterHeater(x, y, z, angle, panelBuilder, tankBuilder, frameBui
   tankBuilder.addGeometry(tGeom);
 }
 
-// Build Ottoman/Turkish mosque features (limestone drum, lead main/secondary domes, golden alem, minarets)
+// Emit Ottoman arched/mullioned two-tier mosque windows, pilasters, belt cornices & portico on outer walls
+function addMosqueFacadeDetails(
+  a,
+  c,
+  {
+    baseY,
+    streetGradeY,
+    roofY,
+    height,
+    isMainPortico,
+    stoneBucket,
+    trimBucket,
+    windowBucket,
+  }
+) {
+  const dx = c.x - a.x;
+  const dz = c.z - a.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 3.5) return;
+  const ux = dx / len;
+  const uz = dz / len;
+  const nx = -uz; // outward normal for CCW outer ring
+  const nz = ux;
+  const mx = (a.x + c.x) * 0.5;
+  const mz = (a.z + c.z) * 0.5;
+
+  // Lower stone plinth / water table (subasman) & corner pilasters
+  const plinthTopY = streetGradeY + 1.15;
+  if (plinthTopY > baseY + 0.1) {
+    trimBucket.builder.addOrientedBox(
+      mx + nx * 0.045,
+      (baseY + plinthTopY) * 0.5,
+      mz + nz * 0.045,
+      len,
+      plinthTopY - baseY,
+      0.11,
+      ux,
+      uz,
+      0.35
+    );
+  }
+  // Corner pilasters + overhanging top cornice + mid belt course
+  trimBucket.builder.addOrientedBox(
+    a.x + ux * 0.28 + nx * 0.06,
+    (streetGradeY + roofY) * 0.5,
+    a.z + uz * 0.28 + nz * 0.06,
+    0.56,
+    roofY - streetGradeY,
+    0.16,
+    ux,
+    uz,
+    0.3
+  );
+  addEdgeCornice(a, c, roofY - 0.14, 0.28, 0.24, trimBucket.builder);
+  if (height >= 7.5) {
+    addEdgeCornice(a, c, streetGradeY + height * 0.50, 0.16, 0.16, trimBucket.builder);
+  }
+
+  if (len < 6.2) return;
+
+  // Bay rhythm (~4.2m per arched bay)
+  const bayCount = Math.max(1, Math.min(7, Math.floor((len - 2.2) / 4.2)));
+  const span = len - 2.4;
+  for (let b = 0; b < bayCount; b++) {
+    const frac = (b + 0.5) / bayCount;
+    const dist = 1.2 + frac * span;
+    const bx = a.x + ux * dist;
+    const bz = a.z + uz * dist;
+
+    // Skip center bay on portico facade so entrance portal replaces lower window
+    const isCenterBay = isMainPortico && b === Math.floor(bayCount / 2);
+
+    // Lower tall Ottoman window (or entrance door inside portico)
+    if (!isCenterBay) {
+      const lwY = streetGradeY + Math.min(2.55, height * 0.26);
+      const lwH = Math.min(2.15, height * 0.23);
+      const lwW = 1.32;
+      // Limestone reveal frame + sill + keystone lintel
+      trimBucket.builder.addOrientedBox(bx + nx * 0.04, lwY, bz + nz * 0.04, lwW + 0.24, lwH + 0.22, 0.10, ux, uz, 0.4);
+      trimBucket.builder.addOrientedBox(bx + nx * 0.09, lwY - lwH * 0.5 - 0.08, bz + nz * 0.09, lwW + 0.34, 0.12, 0.18, ux, uz, 0.4);
+      trimBucket.builder.addOrientedBox(bx + nx * 0.08, lwY + lwH * 0.5 + 0.12, bz + nz * 0.08, lwW + 0.28, 0.18, 0.16, ux, uz, 0.4);
+      // Warm backlit mosque glass pane + vertical mullion
+      windowBucket.builder.addOrientedBox(bx + nx * 0.075, lwY, bz + nz * 0.075, lwW, lwH, 0.05, ux, uz, 0.5);
+      trimBucket.builder.addOrientedBox(bx + nx * 0.105, lwY, bz + nz * 0.105, 0.07, lwH, 0.04, ux, uz, 0.5);
+    }
+
+    // Upper clerestory arched window (tepe penceresi)
+    if (height >= 7.2) {
+      const uwY = streetGradeY + height * 0.72;
+      const uwH = Math.min(1.65, height * 0.18);
+      const uwW = 1.06;
+      trimBucket.builder.addOrientedBox(bx + nx * 0.04, uwY, bz + nz * 0.04, uwW + 0.22, uwH + 0.20, 0.10, ux, uz, 0.4);
+      // Stepped arch hood above clerestory
+      trimBucket.builder.addOrientedBox(bx + nx * 0.07, uwY + uwH * 0.5 + 0.14, bz + nz * 0.07, uwW * 0.72, 0.24, 0.14, ux, uz, 0.4);
+      windowBucket.builder.addOrientedBox(bx + nx * 0.075, uwY, bz + nz * 0.075, uwW, uwH, 0.05, ux, uz, 0.5);
+    }
+  }
+
+  // Son Cemaat Yeri (entrance portico porch + columns + warm arched doorway) on main street/plaza wall
+  if (isMainPortico && len >= 10.0) {
+    const porchW = Math.min(9.2, len * 0.44);
+    const porchD = 2.4;
+    const porchH = Math.min(4.6, height * 0.48);
+    const px = mx + nx * (porchD * 0.5);
+    const pz = mz + nz * (porchD * 0.5);
+    // Raised marble steps + floor plinth
+    trimBucket.builder.addOrientedBox(px, streetGradeY + 0.18, pz, porchW + 0.6, 0.36, porchD + 0.4, ux, uz, 0.35);
+    // Flat portico stone canopy roof
+    stoneBucket.builder.addOrientedBox(px, streetGradeY + porchH, pz, porchW + 0.5, 0.42, porchD + 0.3, ux, uz, 0.35);
+    trimBucket.builder.addOrientedBox(px, streetGradeY + porchH + 0.24, pz, porchW + 0.7, 0.14, porchD + 0.5, ux, uz, 0.35);
+    // 4 slender portico columns along outer front edge
+    for (let k = 0; k < 4; k++) {
+      const uOff = -porchW * 0.42 + (porchW * 0.84 * k) / 3;
+      const cxCol = mx + ux * uOff + nx * (porchD - 0.26);
+      const czCol = mz + uz * uOff + nz * (porchD - 0.26);
+      const colGeo = new THREE.CylinderGeometry(0.16, 0.19, porchH - 0.4, 8);
+      colGeo.translate(cxCol, streetGradeY + 0.25 + (porchH - 0.4) * 0.5, czCol);
+      trimBucket.addGeometry(colGeo);
+    }
+    // Warm recessed double portal door
+    trimBucket.builder.addOrientedBox(mx + nx * 0.08, streetGradeY + 1.85, mz + nz * 0.08, 2.6, 3.3, 0.16, ux, uz, 0.4);
+    windowBucket.builder.addOrientedBox(mx + nx * 0.14, streetGradeY + 1.75, mz + nz * 0.14, 2.0, 2.85, 0.08, ux, uz, 0.5);
+  }
+}
+
+// Build Ottoman/Turkish mosque features (terrain-anchored minarets, ribbed limestone drum, lead main/secondary domes, golden alem)
 function addMosqueArchitecture({
   outer,
   holes,
   cx,
   cz,
+  baseY,
+  streetGradeY,
+  height,
   hallTopY,
   area,
   obb,
   rand,
   stoneBucket,
+  trimBucket,
   leadBucket,
   goldBucket,
   glowBucket,
 }) {
   const minSpan = obb ? Math.min(obb.w, obb.d) : Math.sqrt(area);
-  const domeR = THREE.MathUtils.clamp(minSpan * 0.34, 3.2, 8.2);
-  const drumH = THREE.MathUtils.clamp(domeR * 0.38, 1.6, 3.2);
+  const domeR = THREE.MathUtils.clamp(minSpan * 0.35, 3.6, 8.6);
+  const drumH = THREE.MathUtils.clamp(domeR * 0.44, 2.2, 3.6);
 
-  // Drum (octagonal/12-sided stone collar)
-  const drumGeom = new THREE.CylinderGeometry(domeR * 1.03, domeR * 1.08, drumH, 12);
+  // Drum (12-sided stone kasnak collar) + projecting upper cornice collar
+  const drumGeom = new THREE.CylinderGeometry(domeR * 1.02, domeR * 1.09, drumH, 12);
   drumGeom.translate(cx, hallTopY + drumH * 0.5 - 0.1, cz);
   stoneBucket.addGeometry(drumGeom);
 
-  // Subtle glowing drum clerestory window band
-  const bandGeom = new THREE.CylinderGeometry(domeR * 1.055, domeR * 1.055, drumH * 0.28, 12, 1, true);
-  bandGeom.translate(cx, hallTopY + drumH * 0.52, cz);
+  const collarRing = new THREE.CylinderGeometry(domeR * 1.07, domeR * 1.05, 0.28, 12);
+  collarRing.translate(cx, hallTopY + drumH - 0.08, cz);
+  trimBucket.addGeometry(collarRing);
+
+  // Glowing drum clerestory window band + vertical stone drum pilasters
+  const bandGeom = new THREE.CylinderGeometry(domeR * 1.05, domeR * 1.05, drumH * 0.34, 12, 1, true);
+  bandGeom.translate(cx, hallTopY + drumH * 0.54, cz);
   glowBucket.addGeometry(bandGeom);
 
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const rx = cx + Math.cos(a) * (domeR * 1.045);
+    const rz = cz + Math.sin(a) * (domeR * 1.045);
+    const rib = new THREE.BoxGeometry(0.32, drumH * 0.92, 0.32);
+    rib.rotateY(-a);
+    rib.translate(rx, hallTopY + drumH * 0.48, rz);
+    trimBucket.addGeometry(rib);
+  }
+
   // Main blue-gray lead dome (kurşun kubbe)
-  const domeGeom = new THREE.SphereGeometry(domeR, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.54);
-  domeGeom.translate(cx, hallTopY + drumH - 0.15, cz);
+  const domeGeom = new THREE.SphereGeometry(domeR, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.54);
+  domeGeom.translate(cx, hallTopY + drumH - 0.12, cz);
   leadBucket.addGeometry(domeGeom);
 
   // Golden finial spire (alem) atop main dome
   const alemBaseY = hallTopY + drumH + domeR * 0.96;
-  const spireGeom = new THREE.ConeGeometry(0.11, 2.2, 6);
-  spireGeom.translate(cx, alemBaseY + 1.05, cz);
+  const spireGeom = new THREE.ConeGeometry(0.11, 2.4, 6);
+  spireGeom.translate(cx, alemBaseY + 1.15, cz);
   goldBucket.addGeometry(spireGeom);
-  const orbGeom = new THREE.SphereGeometry(0.24, 8, 6);
-  orbGeom.translate(cx, alemBaseY + 0.55, cz);
+  const orbGeom = new THREE.SphereGeometry(0.26, 8, 6);
+  orbGeom.translate(cx, alemBaseY + 0.62, cz);
   goldBucket.addGeometry(orbGeom);
-  const cresGeom = new THREE.TorusGeometry(0.26, 0.045, 6, 12, Math.PI * 1.35);
+  const cresGeom = new THREE.TorusGeometry(0.28, 0.048, 6, 12, Math.PI * 1.35);
   cresGeom.rotateZ(Math.PI * 0.82);
-  cresGeom.translate(cx, alemBaseY + 2.2, cz);
+  cresGeom.translate(cx, alemBaseY + 2.38, cz);
   goldBucket.addGeometry(cresGeom);
 
-  // Secondary flanking lead domes along major axis for larger mosques
-  if (obb && obb.w > domeR * 2.9) {
-    const subR = domeR * 0.42;
-    const dist = domeR * 0.95 + subR * 0.55;
+  // Secondary flanking lead domes & corner weight turrets (ağırlık kulesi) for larger mosques
+  if (obb && obb.w > domeR * 2.5) {
+    const subR = domeR * 0.44;
+    const dist = domeR * 0.96 + subR * 0.52;
     for (const sign of [-1, 1]) {
       const sx = cx + obb.ux * sign * dist;
       const sz = cz + obb.uz * sign * dist;
-      if (isPointInsideBuilding(sx, sz, outer, holes, subR * 0.4)) {
-        const sdGeom = new THREE.SphereGeometry(subR, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52);
-        sdGeom.translate(sx, hallTopY + 0.1, sz);
+      if (isPointInsideBuilding(sx, sz, outer, holes, subR * 0.35)) {
+        const subDrum = new THREE.CylinderGeometry(subR * 1.04, subR * 1.08, 1.1, 10);
+        subDrum.translate(sx, hallTopY + 0.52, sz);
+        stoneBucket.addGeometry(subDrum);
+        const sdGeom = new THREE.SphereGeometry(subR, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.52);
+        sdGeom.translate(sx, hallTopY + 1.0, sz);
         leadBucket.addGeometry(sdGeom);
       }
     }
   }
+  if (area > 300 && obb) {
+    const tDistU = Math.min(obb.w * 0.42, domeR * 1.15);
+    const tDistV = Math.min(obb.d * 0.42, domeR * 1.15);
+    for (const su of [-1, 1]) {
+      for (const sv of [-1, 1]) {
+        const tx = cx + obb.ux * su * tDistU + obb.vx * sv * tDistV;
+        const tz = cz + obb.uz * su * tDistU + obb.vz * sv * tDistV;
+        if (isPointInsideBuilding(tx, tz, outer, holes, 1.1)) {
+          const turBase = new THREE.CylinderGeometry(0.75, 0.82, 2.2, 8);
+          turBase.translate(tx, hallTopY + 1.05, tz);
+          stoneBucket.addGeometry(turBase);
+          const turCap = new THREE.ConeGeometry(0.84, 1.45, 8);
+          turCap.translate(tx, hallTopY + 2.82, tz);
+          leadBucket.addGeometry(turCap);
+        }
+      }
+    }
+  }
 
-  // Minaret placement: 2 for large mosques (> 240 m²), 1 otherwise
+  // Minaret placement: 2 for large mosques (> 240 m²), 1 otherwise — strictly anchored to baseY/streetGradeY!
   const minaretCount = area > 240 ? 2 : 1;
-  const minaretHeight = THREE.MathUtils.clamp(hallTopY + 20 + domeR * 1.3, 28, 42);
+  const minaretAboveGrade = THREE.MathUtils.clamp(height + 16.5 + domeR * 1.15, 27, 38);
   const ux = obb ? obb.ux : 1;
   const uz = obb ? obb.uz : 0;
   const vx = obb ? obb.vx : 0;
@@ -815,54 +1074,69 @@ function addMosqueArchitecture({
   for (let m = 0; m < spots.length; m++) {
     const mx = spots[m].x;
     const mz = spots[m].z;
-    const baseY = LAYERS.buildingBase;
-    const baseH = Math.min(8.5, hallTopY * 0.85);
+    const mBaseY = baseY; // below lowest corner / terrain so kaide NEVER floats on slopes!
+    const kaideTopY = streetGradeY + Math.min(7.4, Math.max(4.6, height * 0.68));
+    const kaideH = Math.max(2.0, kaideTopY - mBaseY);
     const collarH = 2.1;
-    const shaftH = minaretHeight - baseH - collarH - 6.8;
-    const coneH = 6.2;
+    const coneH = 6.4;
+    const petekH = 3.0;
+    const shaftH = Math.max(
+      8.0,
+      minaretAboveGrade - (kaideTopY - streetGradeY) - collarH - petekH - coneH
+    );
 
-    // Square base (kaide)
-    const kaide = new THREE.BoxGeometry(2.6, baseH, 2.6);
-    kaide.translate(mx, baseY + baseH * 0.5, mz);
+    // Square base (kaide) anchored from mBaseY up to kaideTopY
+    const kaide = new THREE.BoxGeometry(2.6, kaideH, 2.6);
+    kaide.translate(mx, mBaseY + kaideH * 0.5, mz);
     stoneBucket.addGeometry(kaide);
 
+    // Projecting cornice cap atop kaide
+    const kaideCap = new THREE.BoxGeometry(2.86, 0.28, 2.86);
+    kaideCap.translate(mx, kaideTopY + 0.14, mz);
+    trimBucket.addGeometry(kaideCap);
+
     // Tapered transition collar (küp)
-    const collar = new THREE.CylinderGeometry(1.02, 1.55, collarH, 8);
-    collar.translate(mx, baseY + baseH + collarH * 0.5, mz);
+    const collar = new THREE.CylinderGeometry(1.04, 1.56, collarH, 8);
+    collar.translate(mx, kaideTopY + collarH * 0.5, mz);
     stoneBucket.addGeometry(collar);
 
     // Slender cylindrical shaft (gövde)
-    const shaftBaseY = baseY + baseH + collarH;
-    const shaft = new THREE.CylinderGeometry(0.76, 0.96, shaftH, 12);
+    const shaftBaseY = kaideTopY + collarH;
+    const shaft = new THREE.CylinderGeometry(0.78, 0.98, shaftH, 12);
     shaft.translate(mx, shaftBaseY + shaftH * 0.5, mz);
     stoneBucket.addGeometry(shaft);
 
-    // Balcony (şerefe) with warm glowing ring
-    const serefeY = shaftBaseY + shaftH * 0.84;
-    const serefeFloor = new THREE.CylinderGeometry(1.38, 0.92, 0.9, 12);
+    // Balcony (şerefe) with stone corbel + balustrade + warm glowing ring
+    const serefeY = shaftBaseY + shaftH;
+    const serefeFloor = new THREE.CylinderGeometry(1.48, 0.88, 0.95, 12);
     serefeFloor.translate(mx, serefeY, mz);
-    stoneBucket.addGeometry(serefeFloor);
-    const serefeRail = new THREE.CylinderGeometry(1.36, 1.36, 0.72, 12, 1, true);
-    serefeRail.translate(mx, serefeY + 0.78, mz);
-    stoneBucket.addGeometry(serefeRail);
-    const glowRing = new THREE.TorusGeometry(1.39, 0.08, 6, 16);
+    trimBucket.addGeometry(serefeFloor);
+    const serefeRail = new THREE.CylinderGeometry(1.44, 1.44, 0.82, 12, 1, true);
+    serefeRail.translate(mx, serefeY + 0.82, mz);
+    trimBucket.addGeometry(serefeRail);
+    const glowRing = new THREE.TorusGeometry(1.49, 0.08, 6, 16);
     glowRing.rotateX(Math.PI / 2);
     glowRing.translate(mx, serefeY + 0.36, mz);
     glowBucket.addGeometry(glowRing);
 
+    // Upper neck cylinder (petek) above şerefe
+    const petek = new THREE.CylinderGeometry(0.72, 0.78, petekH, 12);
+    petek.translate(mx, serefeY + petekH * 0.5, mz);
+    stoneBucket.addGeometry(petek);
+
     // Conical lead roof (külah)
-    const coneBaseY = shaftBaseY + shaftH;
+    const coneBaseY = serefeY + petekH;
     const cone = new THREE.ConeGeometry(0.84, coneH, 12);
     cone.translate(mx, coneBaseY + coneH * 0.5, mz);
     leadBucket.addGeometry(cone);
 
     // Golden finial (alem)
     const mAlemY = coneBaseY + coneH;
-    const mSpire = new THREE.ConeGeometry(0.08, 1.7, 6);
-    mSpire.translate(mx, mAlemY + 0.8, mz);
+    const mSpire = new THREE.ConeGeometry(0.08, 1.8, 6);
+    mSpire.translate(mx, mAlemY + 0.85, mz);
     goldBucket.addGeometry(mSpire);
-    const mOrb = new THREE.SphereGeometry(0.16, 6, 6);
-    mOrb.translate(mx, mAlemY + 0.45, mz);
+    const mOrb = new THREE.SphereGeometry(0.17, 6, 6);
+    mOrb.translate(mx, mAlemY + 0.48, mz);
     goldBucket.addGeometry(mOrb);
   }
 }
@@ -931,46 +1205,81 @@ export function buildBuildings({
   const extHeightsMap = buildingHeightsExt?.buildings || null;
   const pbrRoof = pbrSets?.roof_tile || null;
 
+  const pbrConcrete = pbrSets?.concrete || null;
+
   // Shared materials for roofs, architectural details, rooftop props, and mosques
   const roofTileMat = new THREE.MeshStandardMaterial({
     name: 'roof_kiremit',
     color: pbrRoof?.map ? 0xffdfc8 : 0xffffff,
     map: pbrRoof?.map || textures.roofTile.map,
     normalMap: pbrRoof?.normalMap || null,
-    normalScale: new THREE.Vector2(0.5, 0.5),
+    normalScale: new THREE.Vector2(0.55, 0.55),
     roughnessMap: pbrRoof?.roughnessMap || textures.roofTile.roughnessMap,
     roughness: 0.92,
     metalness: 0.02,
   });
   const roofFlatMat = new THREE.MeshStandardMaterial({
     name: 'roof_flat_concrete',
+    color: 0xd4cec4,
     map: textures.roofFlat.map,
-    roughnessMap: textures.roofFlat.roughnessMap,
-    roughness: 1.0,
+    normalMap: pbrConcrete?.normalMap || null,
+    normalScale: new THREE.Vector2(0.38, 0.38),
+    roughnessMap: pbrConcrete?.roughnessMap || textures.roofFlat.roughnessMap,
+    roughness: 0.96,
     metalness: 0.02,
   });
   const concreteTrimMat = new THREE.MeshStandardMaterial({
     name: 'building_concrete_trim',
-    color: 0xd0c6b6,
-    roughness: 0.86,
+    color: 0xd5ccc0,
+    map: pbrConcrete?.map || null,
+    normalMap: pbrConcrete?.normalMap || null,
+    normalScale: new THREE.Vector2(0.32, 0.32),
+    roughnessMap: pbrConcrete?.roughnessMap || null,
+    roughness: 0.88,
     metalness: 0.02,
   });
   const balconyRailMat = new THREE.MeshStandardMaterial({
     name: 'building_balcony_rail',
-    color: 0x565d6a,
-    roughness: 0.46,
-    metalness: 0.35,
+    color: 0x3b414b,
+    roughness: 0.38,
+    metalness: 0.62,
+  });
+  const balconyGlassMat = new THREE.MeshPhysicalMaterial({
+    name: 'building_balcony_glass',
+    color: 0x5f7d95,
+    roughness: 0.16,
+    metalness: 0.08,
+    transparent: true,
+    opacity: 0.44,
+    clearcoat: 0.9,
+    clearcoatRoughness: 0.14,
+  });
+  const downspoutMat = new THREE.MeshStandardMaterial({
+    name: 'building_downspout',
+    color: 0x5a5f66,
+    roughness: 0.48,
+    metalness: 0.45,
+  });
+  const chimneyMat = new THREE.MeshStandardMaterial({
+    name: 'building_chimney',
+    color: 0xa66a54,
+    map: pbrSets?.brick?.map || null,
+    normalMap: pbrSets?.brick?.normalMap || null,
+    roughness: 0.92,
+    metalness: 0.02,
   });
   const rooftopBoxMat = new THREE.MeshStandardMaterial({
     name: 'rooftop_elevator_box',
-    color: 0xc2b8a8,
+    color: 0xc6bdb0,
+    map: pbrConcrete?.map || null,
+    normalMap: pbrConcrete?.normalMap || null,
     roughness: 0.88,
     metalness: 0.03,
   });
   const acUnitMat = new THREE.MeshStandardMaterial({
     name: 'rooftop_ac_unit',
-    color: 0xd4d2cd,
-    roughness: 0.65,
+    color: 0xd8d5cf,
+    roughness: 0.62,
     metalness: 0.25,
   });
   const solarPanelMat = new THREE.MeshStandardMaterial({
@@ -994,16 +1303,41 @@ export function buildBuildings({
   const mosqueStoneMat = new THREE.MeshStandardMaterial({
     name: 'mosque_stone',
     map: textures.mosqueStone.map,
+    normalMap: textures.mosqueStone.normalMap || null,
+    normalScale: new THREE.Vector2(0.55, 0.55),
     roughnessMap: textures.mosqueStone.roughnessMap,
     roughness: 1.0,
     metalness: 0.02,
   });
+  const mosqueTrimMat = new THREE.MeshStandardMaterial({
+    name: 'mosque_limestone_trim',
+    color: 0xe6dcc8,
+    map: pbrSets?.marble?.map || pbrConcrete?.map || null,
+    normalMap: pbrSets?.marble?.normalMap || pbrConcrete?.normalMap || null,
+    normalScale: new THREE.Vector2(0.32, 0.32),
+    roughness: 0.72,
+    metalness: 0.04,
+  });
+  const mosqueWindowMat = new THREE.MeshStandardMaterial({
+    name: 'mosque_stained_glass',
+    map: textures.mosqueWindow?.map || null,
+    normalMap: textures.mosqueWindow?.normalMap || null,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    roughnessMap: textures.mosqueWindow?.roughnessMap || null,
+    emissive: new THREE.Color(0xffd088),
+    emissiveMap: textures.mosqueWindow?.emissiveMap || null,
+    emissiveIntensity: 0.72,
+    roughness: 1.0,
+    metalness: 0.12,
+  });
   const mosqueLeadMat = new THREE.MeshStandardMaterial({
     name: 'mosque_lead',
     map: textures.mosqueLead.map,
+    normalMap: textures.mosqueLead.normalMap || null,
+    normalScale: new THREE.Vector2(0.45, 0.45),
     roughnessMap: textures.mosqueLead.roughnessMap,
-    roughness: 0.68,
-    metalness: 0.42,
+    roughness: 0.58,
+    metalness: 0.48,
   });
   const mosqueGoldMat = new THREE.MeshStandardMaterial({
     name: 'mosque_gold',
@@ -1015,12 +1349,12 @@ export function buildBuildings({
     name: 'mosque_glow',
     color: 0xffd58f,
     emissive: new THREE.Color(0xffc970),
-    emissiveIntensity: 1.45,
+    emissiveIntensity: 1.35,
     roughness: 0.35,
     metalness: 0.0,
   });
 
-  // Material buckets for merging
+  // Base always-visible buckets (core building shells + roofs + real Panoramax facades + mosques)
   const facadeBuckets = textures.facadeStyles.map((s) => new MaterialBucket(s.material));
   const groundBuckets = textures.facadeStyles.map((s) => new MaterialBucket(s.groundMaterial));
   const storefrontBuckets = textures.storefrontStyles.map((s) => new MaterialBucket(s.material));
@@ -1038,18 +1372,88 @@ export function buildBuildings({
 
   const roofTileBucket = new MaterialBucket(roofTileMat);
   const roofFlatBucket = new MaterialBucket(roofFlatMat);
-  const concreteTrimBucket = new MaterialBucket(concreteTrimMat);
-  const balconyRailBucket = new MaterialBucket(balconyRailMat, { castShadow: true, receiveShadow: true });
-  const rooftopBoxBucket = new MaterialBucket(rooftopBoxMat, { castShadow: true, receiveShadow: true });
-  const acUnitBucket = new MaterialBucket(acUnitMat, { castShadow: false, receiveShadow: true });
-  const solarPanelBucket = new MaterialBucket(solarPanelMat, { castShadow: false, receiveShadow: true });
-  const solarTankBucket = new MaterialBucket(solarTankMat, { castShadow: false, receiveShadow: true });
-  const solarFrameBucket = new MaterialBucket(solarFrameMat, { castShadow: false, receiveShadow: true });
+  const concreteBaseTrimBucket = new MaterialBucket(concreteTrimMat);
 
   const mosqueStoneBucket = new MaterialBucket(mosqueStoneMat);
+  const mosqueTrimBucket = new MaterialBucket(mosqueTrimMat);
+  const mosqueWindowBucket = new MaterialBucket(mosqueWindowMat, { castShadow: false, receiveShadow: true });
   const mosqueLeadBucket = new MaterialBucket(mosqueLeadMat);
   const mosqueGoldBucket = new MaterialBucket(mosqueGoldMat);
   const mosqueGlowBucket = new MaterialBucket(mosqueGlowMat, { castShadow: false, receiveShadow: false });
+
+  // 160m x 160m spatial LOD cells for Tier-1 (balconies/cornices/solar/elevator towers) & Tier-0 (downspouts/chimneys/AC)
+  const LOD_CELL_SIZE = 160;
+  const detailCellsMap = new Map();
+  const getDetailCell = (cx, cz) => {
+    const gx = Math.floor(cx / LOD_CELL_SIZE);
+    const gz = Math.floor(cz / LOD_CELL_SIZE);
+    const key = `${gx},${gz}`;
+    let cell = detailCellsMap.get(key);
+    if (!cell) {
+      cell = {
+        cx: (gx + 0.5) * LOD_CELL_SIZE,
+        cz: (gz + 0.5) * LOD_CELL_SIZE,
+        // Tier 1 (visible <= lodDistance): slim balconies, roof cornices, elevator boxes, solar heaters
+        t1Trim: new MaterialBucket(concreteTrimMat),
+        t1Rail: new MaterialBucket(balconyRailMat, { castShadow: true, receiveShadow: true }),
+        t1Glass: new MaterialBucket(balconyGlassMat, { castShadow: false, receiveShadow: true }),
+        t1Rooftop: new MaterialBucket(rooftopBoxMat, { castShadow: true, receiveShadow: true }),
+        t1SolarP: new MaterialBucket(solarPanelMat, { castShadow: false, receiveShadow: true }),
+        t1SolarT: new MaterialBucket(solarTankMat, { castShadow: false, receiveShadow: true }),
+        t1SolarF: new MaterialBucket(solarFrameMat, { castShadow: false, receiveShadow: true }),
+        // Tier 0 (visible <= min(75, lodDistance * 0.65)): downspouts, chimneys, AC units
+        t0Spout: new MaterialBucket(downspoutMat, { castShadow: false, receiveShadow: true }),
+        t0Chimney: new MaterialBucket(chimneyMat, { castShadow: true, receiveShadow: true }),
+        t0Ac: new MaterialBucket(acUnitMat, { castShadow: false, receiveShadow: true }),
+      };
+      detailCellsMap.set(key, cell);
+    }
+    return cell;
+  };
+
+  // Typology style indices from expanded textures.facadeStyles
+  const styleIndicesByCat = {
+    apartment: [],
+    modern: [],
+    detached: [],
+    industrial: [],
+  };
+  for (let i = 0; i < textures.facadeStyles.length; i++) {
+    const cat = textures.facadeStyles[i].category || 'apartment';
+    if (styleIndicesByCat[cat]) styleIndicesByCat[cat].push(i);
+    if (cat === 'modern' || cat === 'detached') styleIndicesByCat.apartment.push(i);
+  }
+  const pickStyleForType = (bType, area, height, rand) => {
+    if (
+      bType === 'industrial' ||
+      bType === 'warehouse' ||
+      bType === 'factory' ||
+      bType === 'service' ||
+      bType === 'roof' ||
+      bType === 'garage' ||
+      bType === 'garages' ||
+      bType === 'shed'
+    ) {
+      const pool = styleIndicesByCat.industrial;
+      if (pool.length) return pool[Math.floor(rand() * pool.length)];
+    }
+    if (bType === 'house' || bType === 'detached' || bType === 'semidetached_house' || (bType === 'yes' && area < 72 && height < 7.5)) {
+      const pool = styleIndicesByCat.detached;
+      if (pool.length) return pool[Math.floor(rand() * pool.length)];
+    }
+    if (
+      height >= 15.5 ||
+      (area >= 220 && area < 460 && rand() < 0.50) ||
+      bType === 'commercial' ||
+      bType === 'retail' ||
+      bType === 'office'
+    ) {
+      const pool = styleIndicesByCat.modern;
+      if (pool.length) return pool[Math.floor(rand() * pool.length)];
+    }
+    const pool = styleIndicesByCat.apartment;
+    return pool.length ? pool[Math.floor(rand() * pool.length)] : Math.floor(rand() * textures.facadeStyles.length);
+  };
 
   const colliders = [];
   const buildingsMeta = [];
@@ -1066,6 +1470,7 @@ export function buildBuildings({
     realFacadeBuildings: 0,
     realFacadeWalls: 0,
     drawCalls: 0,
+    lodCells: 0,
     heightSources: {
       osm_height: 0,
       osm_levels: 0,
@@ -1132,8 +1537,10 @@ export function buildBuildings({
     const realEdgeSegments = [];
     let buildingHasRealFacade = false;
 
-    // Choose style deterministically
-    const styleIdx = Math.floor(rand() * textures.facadeStyles.length);
+    const detailCell = !isMosque ? getDetailCell(centroid.x, centroid.z) : null;
+
+    // Choose typology-aware style deterministically
+    const styleIdx = pickStyleForType(bType, area, height, rand);
     const style = textures.facadeStyles[styleIdx];
     const isCommercial = bType === 'commercial' || bType === 'retail' || bType === 'office';
     const isAptOrLarge =
@@ -1152,12 +1559,29 @@ export function buildBuildings({
     const hasStorefront =
       !isMosque &&
       !isServiceSmall &&
+      style.hasStorefront !== false &&
       height >= 6.8 &&
-      (isCommercial || (isAptOrLarge && rand() < 0.55));
+      (isCommercial || (isAptOrLarge && rand() < 0.52));
     const storeIdx = Math.floor(rand() * textures.storefrontStyles.length);
     const storeStyle = textures.storefrontStyles[storeIdx];
 
     const useGroundPlinth = !isMosque && !hasStorefront && height >= 6.8;
+    const useGlassBalcony = style.category === 'modern' || (height >= 13.5 && rand() < 0.55);
+
+    // Find longest outer edge on mosques for entrance portico (Son Cemaat Yeri)
+    let mosquePorticoEdge = -1;
+    if (isMosque) {
+      let bestEdgeLen = 0;
+      for (let i = 0; i < outer.length; i++) {
+        const a = outer[i];
+        const c = outer[(i + 1) % outer.length];
+        const l = Math.hypot(c.x - a.x, c.z - a.z);
+        if (l > bestEdgeLen) {
+          bestEdgeLen = l;
+          mosquePorticoEdge = i;
+        }
+      }
+    }
 
     // Emit walls (outer ring + holes)
     const rings = [outer, ...holes];
@@ -1173,12 +1597,25 @@ export function buildBuildings({
         if (isMosque) {
           mosqueStoneBucket.builder.addQuadWall(
             a.x, a.z, c.x, c.z, baseY, roofY,
-            0, edgeLen / 8.0, 0, height / 8.0
+            0, edgeLen / 8.0, 0, (roofY - baseY) / 8.0
           );
+          if (!isHole) {
+            addMosqueFacadeDetails(a, c, {
+              baseY,
+              streetGradeY,
+              roofY,
+              height,
+              isMainPortico: i === mosquePorticoEdge,
+              stoneBucket: mosqueStoneBucket,
+              trimBucket: mosqueTrimBucket,
+              windowBucket: mosqueWindowBucket,
+            });
+          }
           continue;
         }
 
         // Check real Panoramax photo facade match by world coordinates
+        let isRealWall = false;
         if (!isHole && candidateEdges) {
           const match = findMatchingFacadeEdge(
             candidateEdges, usedFacadeEdgeIndices, a.x, a.z, c.x, c.z
@@ -1198,21 +1635,29 @@ export function buildBuildings({
               );
               // Add subtle foundation skirt under real photo wall on slopes so nothing floats
               if (terrain?.loaded && photoBaseY > baseY + 0.05) {
-                concreteTrimBucket.builder.addQuadWall(a.x, a.z, c.x, c.z, baseY, photoBaseY, 0, edgeLen / 4, 0, 1);
+                concreteBaseTrimBucket.builder.addQuadWall(a.x, a.z, c.x, c.z, baseY, photoBaseY, 0, edgeLen / 4, 0, 1);
               }
               realEdgeSegments.push({ ax: a.x, az: a.z, bx: c.x, bz: c.z });
               buildingHasRealFacade = true;
+              isRealWall = true;
               stats.realFacadeWalls++;
-              continue; // No procedural storefront, signs, or protruding balconies on photo wall
             }
           }
         }
+        if (isRealWall) continue;
 
         if (hasStorefront && !isHole) {
           const splitY = streetGradeY + STOREFRONT_HEIGHT;
+          const storeBaseY = Math.max(baseY, streetGradeY - 0.12);
+          if (storeBaseY > baseY + 0.05) {
+            concreteBaseTrimBucket.builder.addQuadWall(
+              a.x, a.z, c.x, c.z, baseY, storeBaseY,
+              0, edgeLen / 4.0, 0, Math.max(0.4, (storeBaseY - baseY) / 3.0)
+            );
+          }
           storefrontBuckets[storeIdx].builder.addQuadWall(
-            a.x, a.z, c.x, c.z, baseY, splitY,
-            0, edgeLen / storeStyle.tileWidth, 0, (splitY - baseY) / STOREFRONT_HEIGHT
+            a.x, a.z, c.x, c.z, storeBaseY, splitY,
+            0, edgeLen / storeStyle.tileWidth, 0, 1
           );
           facadeBuckets[styleIdx].builder.addQuadWall(
             a.x, a.z, c.x, c.z, splitY, roofY,
@@ -1220,9 +1665,16 @@ export function buildBuildings({
           );
         } else if (useGroundPlinth && !isHole) {
           const splitY = streetGradeY + GROUND_PLINTH_HEIGHT;
+          const plinthBaseY = Math.max(baseY, streetGradeY - 0.12);
+          if (plinthBaseY > baseY + 0.05) {
+            concreteBaseTrimBucket.builder.addQuadWall(
+              a.x, a.z, c.x, c.z, baseY, plinthBaseY,
+              0, edgeLen / 4.0, 0, Math.max(0.4, (plinthBaseY - baseY) / 3.0)
+            );
+          }
           groundBuckets[styleIdx].builder.addQuadWall(
-            a.x, a.z, c.x, c.z, baseY, splitY,
-            0, edgeLen / style.tileWidth, 0, (splitY - baseY) / GROUND_PLINTH_HEIGHT
+            a.x, a.z, c.x, c.z, plinthBaseY, splitY,
+            0, edgeLen / style.tileWidth, 0, 1
           );
           facadeBuckets[styleIdx].builder.addQuadWall(
             a.x, a.z, c.x, c.z, splitY, roofY,
@@ -1235,16 +1687,66 @@ export function buildBuildings({
           );
         }
 
-        // Protruding balconies on eligible long facades (skip inside prototype corridor where PBR prototype places higher-detail balconies)
-        if (!inPrototype && !isMosque && !isHole && !isServiceSmall && height >= 9.0 && edgeLen >= 6.2 && rand() < 0.42) {
-          const balW = Math.min(3.4, edgeLen * 0.44);
-          const balD = 0.92;
-          const startFloorY = hasStorefront ? streetGradeY + STOREFRONT_HEIGHT : streetGradeY + GROUND_PLINTH_HEIGHT;
-          const floorStep = 3.2;
-          for (let fy = startFloorY + 0.15; fy + 2.4 < roofY; fy += floorStep) {
-            if (addBalconyOnEdge(a, c, fy, balW, balD, concreteTrimBucket.builder, balconyRailBucket.builder)) {
-              stats.balconies++;
+        // Tier-1 Detail: Slim architectural balconies + top roof cornice + long-wall pilasters + downspout
+        if (!inPrototype && !isHole && !isServiceSmall && detailCell) {
+          if (height >= 6.8 && edgeLen >= 4.2) {
+            addEdgeCornice(a, c, roofY - 0.10, 0.18, 0.16, detailCell.t1Trim.builder);
+          }
+          // Break up long megablock walls (>= 15 m) with intermediate architectural pilasters + belt cornice
+          if (edgeLen >= 15.0 && height >= 6.0) {
+            const beltY = streetGradeY + (hasStorefront ? STOREFRONT_HEIGHT + 0.08 : GROUND_PLINTH_HEIGHT + 0.06);
+            if (beltY + 0.8 < roofY) {
+              addEdgeCornice(a, c, beltY, 0.14, 0.14, detailCell.t1Trim.builder);
             }
+            const ux = (c.x - a.x) / edgeLen;
+            const uz = (c.z - a.z) / edgeLen;
+            const nx = -uz;
+            const nz = ux;
+            const pilCount = Math.min(3, Math.floor(edgeLen / 10.5));
+            const pBase = Math.max(baseY, streetGradeY - 0.25);
+            for (let p = 1; p <= pilCount; p++) {
+              const frac = p / (pilCount + 1);
+              const px = a.x + (c.x - a.x) * frac + nx * 0.05;
+              const pz = a.z + (c.z - a.z) * frac + nz * 0.05;
+              detailCell.t1Trim.builder.addOrientedBox(
+                px,
+                (pBase + roofY) * 0.5,
+                pz,
+                0.38,
+                roofY - pBase,
+                0.14,
+                ux,
+                uz,
+                0.35
+              );
+            }
+          }
+          if (height >= 9.0 && edgeLen >= 6.2 && (edgeLen >= 14.0 || rand() < 0.44)) {
+            const balW = Math.min(3.4, edgeLen * 0.42);
+            const balD = 0.88;
+            const startFloorY = hasStorefront ? streetGradeY + STOREFRONT_HEIGHT : streetGradeY + GROUND_PLINTH_HEIGHT;
+            const floorStep = 3.2;
+            for (let fy = startFloorY + 0.15; fy + 2.4 < roofY; fy += floorStep) {
+              if (
+                addBalconyOnEdge(
+                  a,
+                  c,
+                  fy,
+                  balW,
+                  balD,
+                  detailCell.t1Trim.builder,
+                  detailCell.t1Rail.builder,
+                  detailCell.t1Glass.builder,
+                  useGlassBalcony
+                )
+              ) {
+                stats.balconies++;
+              }
+            }
+          }
+          // Tier-0 Close Detail: vertical corner downspout on long facades
+          if (height >= 7.0 && edgeLen >= 7.5 && i % 2 === 0) {
+            addDownspout(a, c, Math.max(baseY, streetGradeY - 0.3), roofY - 0.15, detailCell.t0Spout.builder);
           }
         }
       }
@@ -1264,11 +1766,15 @@ export function buildBuildings({
         holes,
         cx: centroid.x,
         cz: centroid.z,
+        baseY,
+        streetGradeY,
+        height,
         hallTopY: roofY,
         area,
         obb,
         rand,
         stoneBucket: mosqueStoneBucket,
+        trimBucket: mosqueTrimBucket,
         leadBucket: mosqueLeadBucket,
         goldBucket: mosqueGoldBucket,
         glowBucket: mosqueGlowBucket,
@@ -1288,8 +1794,10 @@ export function buildBuildings({
         wantPitched = true;
       } else if (isServiceSmall && area > 220) {
         wantPitched = rand() < 0.3;
+      } else if (area >= 450 && bType === 'yes') {
+        wantPitched = rand() < 0.75;
       } else {
-        wantPitched = rand() < 0.5;
+        wantPitched = rand() < 0.52;
       }
 
       const solidity = obb && obb.area > 1 ? area / obb.area : 0;
@@ -1312,57 +1820,77 @@ export function buildBuildings({
         const isGabled =
           explicitRoof === 'gabled' ||
           (explicitRoof !== 'hipped' && explicitRoof !== 'pyramidal' && rand() < 0.35);
-        addRectPitchedRoof(obb, roofY, peakH, isGabled, roofTileBucket.builder, concreteTrimBucket.builder);
+        addRectPitchedRoof(obb, roofY, peakH, isGabled, roofTileBucket.builder, concreteBaseTrimBucket.builder);
         roofType = isGabled ? 'gabled' : 'hipped';
         stats.pitchedRoofs++;
+        if (detailCell && !isServiceSmall && rand() < 0.55) {
+          addRoofChimney(
+            centroid.x + obb.vx * (minSpan * 0.16),
+            roofY + peakH * 0.55,
+            centroid.z + obb.vz * (minSpan * 0.16),
+            obb.ux,
+            obb.uz,
+            detailCell.t0Chimney.builder,
+            detailCell.t1Trim.builder
+          );
+          stats.rooftopProps++;
+        }
       } else if (wantPitched && canPyramid) {
         const span = Math.sqrt(area);
         const peakH = THREE.MathUtils.clamp(span * 0.2, 1.5, 3.1);
         addPyramidalRoof(outer, centroid.x, centroid.z, roofY, peakH, roofTileBucket.builder);
         roofType = 'pyramidal';
         stats.pitchedRoofs++;
+        if (detailCell && !isServiceSmall && rand() < 0.45) {
+          addRoofChimney(
+            centroid.x + 0.8,
+            roofY + peakH * 0.5,
+            centroid.z + 0.6,
+            1,
+            0,
+            detailCell.t0Chimney.builder,
+            detailCell.t1Trim.builder
+          );
+          stats.rooftopProps++;
+        }
       } else {
         // Flat terrace roof + crisp concrete parapet rim
         const capOk = addFlatRoofCap(outer, holes, roofY, roofFlatBucket.builder, 6.0);
         if (!capOk) {
-          // Fallback: still add parapet & try centroid fan so roof isn't open
           if (isStarShaped(outer, centroid.x, centroid.z)) {
             addPyramidalRoof(outer, centroid.x, centroid.z, roofY, 0.02, roofFlatBucket.builder, 6.0);
           }
         }
         const parapetH = height >= 6.0 ? 0.55 : 0.38;
-        addFlatParapet(outer, roofY, parapetH, 0.26, concreteTrimBucket.builder);
+        addFlatParapet(outer, roofY, parapetH, 0.26, concreteBaseTrimBucket.builder);
         roofType = 'flat';
         stats.flatRoofs++;
 
-        // Rooftop details on flat roofs (elevator tower, Turkish solar water heaters, AC units)
-        if (!isServiceSmall && area >= 55) {
-          // Elevator shaft / stair tower (asansör kulesi) on taller buildings
+        // Rooftop details on flat roofs (Tier-1: elevator tower, solar heaters; Tier-0: AC units, chimney)
+        if (!isServiceSmall && area >= 55 && detailCell) {
           if (height >= 12.0 && isPointInsideBuilding(centroid.x, centroid.z, outer, holes, 2.2)) {
             const ew = 2.6 + rand() * 1.1;
             const ed = 2.6 + rand() * 1.1;
             const eh = 2.4 + rand() * 0.8;
             const ux = obb ? obb.ux : 1;
             const uz = obb ? obb.uz : 0;
-            rooftopBoxBucket.builder.addOrientedBox(
+            detailCell.t1Rooftop.builder.addOrientedBox(
               centroid.x, roofY + eh * 0.5, centroid.z, ew, eh, ed, ux, uz, 0.25
             );
             stats.rooftopProps++;
           }
 
-          // Turkish solar water heaters (güneş enerjisi)
           const solarCount = area > 220 ? 2 : rand() < 0.65 ? 1 : 0;
           for (let s = 0; s < solarCount; s++) {
             const sx = bounds.minX + bounds.width * (0.25 + rand() * 0.5);
             const sz = bounds.minZ + bounds.depth * (0.25 + rand() * 0.5);
             if (isPointInsideBuilding(sx, sz, outer, holes, 1.8)) {
-              const yaw = (rand() - 0.5) * 0.35; // mostly south-facing
-              addSolarWaterHeater(sx, roofY, sz, yaw, solarPanelBucket, solarTankBucket, solarFrameBucket.builder);
+              const yaw = (rand() - 0.5) * 0.35;
+              addSolarWaterHeater(sx, roofY, sz, yaw, detailCell.t1SolarP, detailCell.t1SolarT, detailCell.t1SolarF.builder);
               stats.rooftopProps++;
             }
           }
 
-          // Small AC / HVAC units
           const acCount = area > 180 ? 2 : 1;
           for (let k = 0; k < acCount; k++) {
             const ax = bounds.minX + bounds.width * (0.2 + rand() * 0.6);
@@ -1370,7 +1898,7 @@ export function buildBuildings({
             if (isPointInsideBuilding(ax, az, outer, holes, 1.2)) {
               const ux = obb ? obb.ux : 1;
               const uz = obb ? obb.uz : 0;
-              acUnitBucket.builder.addOrientedBox(
+              detailCell.t0Ac.builder.addOrientedBox(
                 ax, roofY + 0.38, az, 0.9 + rand() * 0.5, 0.72, 0.65 + rand() * 0.35, ux, uz, 0.5
               );
               stats.rooftopProps++;
@@ -1420,8 +1948,8 @@ export function buildBuildings({
     stats.extruded++;
   }
 
-  // Build final merged meshes (tiny draw-call count!)
-  const allBuckets = [
+  // Build final always-visible merged base meshes
+  const allBaseBuckets = [
     ...facadeBuckets.map((b, i) => ({ bucket: b, name: `buildings_facade_${i}` })),
     ...groundBuckets.map((b, i) => ({ bucket: b, name: `buildings_ground_${i}` })),
     ...storefrontBuckets.map((b, i) => ({ bucket: b, name: `buildings_storefront_${i}` })),
@@ -1430,20 +1958,16 @@ export function buildBuildings({
       .filter(Boolean),
     { bucket: roofTileBucket, name: 'buildings_roof_tile' },
     { bucket: roofFlatBucket, name: 'buildings_roof_flat' },
-    { bucket: concreteTrimBucket, name: 'buildings_concrete_trim' },
-    { bucket: balconyRailBucket, name: 'buildings_balcony_rails' },
-    { bucket: rooftopBoxBucket, name: 'buildings_rooftop_boxes' },
-    { bucket: acUnitBucket, name: 'buildings_ac_units' },
-    { bucket: solarPanelBucket, name: 'buildings_solar_panels' },
-    { bucket: solarTankBucket, name: 'buildings_solar_tanks' },
-    { bucket: solarFrameBucket, name: 'buildings_solar_frames' },
+    { bucket: concreteBaseTrimBucket, name: 'buildings_concrete_trim' },
     { bucket: mosqueStoneBucket, name: 'mosques_stone' },
+    { bucket: mosqueTrimBucket, name: 'mosques_trim' },
+    { bucket: mosqueWindowBucket, name: 'mosques_windows' },
     { bucket: mosqueLeadBucket, name: 'mosques_lead' },
     { bucket: mosqueGoldBucket, name: 'mosques_gold' },
     { bucket: mosqueGlowBucket, name: 'mosques_glow' },
   ];
 
-  for (const entry of allBuckets) {
+  for (const entry of allBaseBuckets) {
     const mesh = entry.bucket.buildMesh(entry.name);
     if (mesh) {
       group.add(mesh);
@@ -1451,9 +1975,65 @@ export function buildBuildings({
     }
   }
 
+  // Build spatial LOD detail cells (Tier-1 mid-range, Tier-0 close-range)
+  const lodCells = [];
+  for (const [key, cell] of detailCellsMap.entries()) {
+    const t1Group = new THREE.Group();
+    t1Group.name = `bld_t1_${key}`;
+    const t0Group = new THREE.Group();
+    t0Group.name = `bld_t0_${key}`;
+
+    const t1Entries = [
+      [cell.t1Trim, `t1_trim_${key}`],
+      [cell.t1Rail, `t1_rail_${key}`],
+      [cell.t1Glass, `t1_glass_${key}`],
+      [cell.t1Rooftop, `t1_rooftop_${key}`],
+      [cell.t1SolarP, `t1_solarp_${key}`],
+      [cell.t1SolarT, `t1_solart_${key}`],
+      [cell.t1SolarF, `t1_solarf_${key}`],
+    ];
+    for (const [bucket, mName] of t1Entries) {
+      const m = bucket.buildMesh(mName);
+      if (m) t1Group.add(m);
+    }
+
+    const t0Entries = [
+      [cell.t0Spout, `t0_spout_${key}`],
+      [cell.t0Chimney, `t0_chimney_${key}`],
+      [cell.t0Ac, `t0_ac_${key}`],
+    ];
+    for (const [bucket, mName] of t0Entries) {
+      const m = bucket.buildMesh(mName);
+      if (m) t0Group.add(m);
+    }
+
+    if (t1Group.children.length > 0 || t0Group.children.length > 0) {
+      if (t1Group.children.length > 0) group.add(t1Group);
+      if (t0Group.children.length > 0) group.add(t0Group);
+      lodCells.push({ cx: cell.cx, cz: cell.cz, t1Group, t0Group });
+    }
+  }
+  stats.lodCells = lodCells.length;
+
+  function updateLod(cameraPos, lodDistance = 200) {
+    if (!cameraPos) return;
+    const t1Radius = lodDistance + LOD_CELL_SIZE * 0.72;
+    const t0Radius = Math.min(85, lodDistance * 0.6) + LOD_CELL_SIZE * 0.72;
+    const t1Sq = t1Radius * t1Radius;
+    const t0Sq = t0Radius * t0Radius;
+    for (let i = 0; i < lodCells.length; i++) {
+      const c = lodCells[i];
+      const dx = cameraPos.x - c.cx;
+      const dz = cameraPos.z - c.cz;
+      const dSq = dx * dx + dz * dz;
+      c.t1Group.visible = dSq <= t1Sq;
+      c.t0Group.visible = dSq <= t0Sq;
+    }
+  }
+
   if (scene) {
     scene.add(group);
   }
 
-  return { group, colliders, stats, buildingsMeta };
+  return { group, colliders, stats, buildingsMeta, updateLod };
 }

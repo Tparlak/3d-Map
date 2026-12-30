@@ -2,10 +2,10 @@
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --surface-glass: rgba(20, 17, 20, 0.58);
-  --surface-glass-strong: rgba(18, 15, 18, 0.72);
-  --border-hairline: rgba(255, 240, 224, 0.12);
-  --border-accent: rgba(244, 162, 97, 0.34);
+  --surface-glass: rgba(16, 14, 18, 0.84);
+  --surface-glass-strong: rgba(14, 12, 16, 0.92);
+  --border-hairline: rgba(255, 240, 224, 0.14);
+  --border-accent: rgba(244, 162, 97, 0.36);
 
   --text-primary: #fbf4ec;
   --text-secondary: rgba(248, 232, 214, 0.72);
@@ -159,8 +159,7 @@ body {
   border-radius: 12px;
   background: var(--surface-glass);
   border: 1px solid var(--border-hairline);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
 }
 
 .hud-location-kicker {
@@ -206,8 +205,7 @@ body {
   border-radius: 999px;
   background: var(--surface-glass);
   border: 1px solid var(--border-hairline);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
   font-size: 11.5px;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -258,14 +256,14 @@ body {
 /* Bottom Left: Subtle Key Hints */
 .hud-bottom-left {
   position: absolute;
-  bottom: 20px;
+  bottom: 32px;
   left: 24px;
-  padding: 10px 14px;
+  max-width: calc(100vw - 240px);
+  padding: 9px 14px;
   border-radius: 12px;
   background: var(--surface-glass);
   border: 1px solid var(--border-hairline);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.30);
 }
 
 .hud-keys-grid {
@@ -309,7 +307,7 @@ kbd {
 /* Bottom Right: Speedometer */
 .hud-bottom-right {
   position: absolute;
-  bottom: 20px;
+  bottom: 32px;
   right: 24px;
 }
 
@@ -319,8 +317,7 @@ kbd {
   border-radius: 14px;
   background: var(--surface-glass);
   border: 1px solid var(--border-hairline);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
 }
 
 .speed-value-row {
@@ -415,8 +412,7 @@ kbd {
   border-radius: 999px;
   background: var(--surface-glass-strong);
   border: 1px solid var(--border-accent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.01em;
@@ -434,17 +430,17 @@ kbd {
 /* Subtle Data & Imagery Attribution */
 .hud-attribution {
   position: absolute;
-  bottom: 8px;
+  bottom: 6px;
   left: 50%;
   transform: translateX(-50%);
   padding: 2px 8px;
   border-radius: 6px;
-  background: rgba(18, 15, 18, 0.42);
-  border: 1px solid rgba(255, 240, 224, 0.07);
+  background: rgba(14, 12, 16, 0.72);
+  border: 1px solid rgba(255, 240, 224, 0.10);
   font-size: 9.5px;
   font-weight: 500;
   letter-spacing: 0.01em;
-  color: rgba(240, 220, 200, 0.56);
+  color: rgba(240, 220, 200, 0.62);
   white-space: nowrap;
   pointer-events: none;
 }
@@ -453,27 +449,41 @@ kbd {
 /* Responsive                                                                 */
 /* -------------------------------------------------------------------------- */
 
-@media (max-width: 760px) {
+@media (max-width: 960px), (max-height: 540px) {
   .hud-top-left {
-    top: 12px;
-    left: 12px;
-    padding: 9px 12px;
-    max-width: 58vw;
+    top: 10px;
+    left: 10px;
+    padding: 7px 11px;
+    max-width: calc(100vw - 160px);
+  }
+
+  .hud-location-kicker {
+    font-size: 9px;
+    margin-bottom: 2px;
   }
 
   .hud-street-name {
-    font-size: 14.5px;
+    font-size: 13.5px;
+  }
+
+  .hud-neighborhood-meta {
+    font-size: 10.5px;
   }
 
   .hud-top-right {
-    top: 12px;
-    right: 12px;
-    gap: 8px;
+    top: 10px;
+    right: 10px;
+    gap: 6px;
+  }
+
+  .hud-camera-chip {
+    padding: 4px 10px;
+    font-size: 10.5px;
   }
 
   .hud-minimap-wrap {
-    width: 118px;
-    height: 118px;
+    width: 104px;
+    height: 104px;
   }
 
   .hud-bottom-left {
@@ -481,37 +491,42 @@ kbd {
   }
 
   .hud-bottom-right {
-    bottom: 12px;
-    right: 12px;
+    bottom: 10px;
+    right: 10px;
   }
 
   .hud-attribution {
-    bottom: 12px;
-    left: 12px;
+    bottom: 10px;
+    left: 10px;
     transform: none;
-    max-width: calc(100vw - 172px);
+    max-width: calc(100vw - 168px);
     white-space: normal;
-    line-height: 1.3;
+    line-height: 1.25;
     font-size: 8.5px;
   }
 
   .speedometer {
-    min-width: 144px;
-    padding: 10px 12px;
+    min-width: 132px;
+    padding: 8px 11px 9px;
+    border-radius: 12px;
   }
 
   .speed-value {
-    font-size: 32px;
+    font-size: 28px;
   }
 
   .hud-toast {
-    top: auto;
-    bottom: 18px;
-    left: 12px;
-    transform: translate(0, 8px);
+    top: 10px;
+    left: 50%;
+    max-width: calc(100vw - 320px);
+    font-size: 11px;
+    padding: 6px 12px;
   }
+}
 
-  .hud-toast.visible {
-    transform: translate(0, 0);
+@media (max-height: 430px) {
+  .hud-minimap-wrap {
+    width: 90px;
+    height: 90px;
   }
 }
