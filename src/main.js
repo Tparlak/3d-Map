@@ -339,7 +339,16 @@ async function init() {
         break;
       case 'KeyP':
         if (isDown && !e.repeat) {
-          jumpToPrototype();
+          const nextVis = !prototypeData.group.visible;
+          prototypeData.group.visible = nextVis;
+          const distToProto = Math.hypot(
+            car.state.x - PROTOTYPE_CORRIDOR.centerX,
+            car.state.z - PROTOTYPE_CORRIDOR.centerZ
+          );
+          if (nextVis && distToProto > 180) {
+            jumpToPrototype();
+          }
+          hud.showToast(`Prototip: ${nextVis ? 'AÇIK' : 'KAPALI'}`);
         }
         break;
       default:

@@ -163,6 +163,7 @@ export function buildPrototypeCorridor({
   const interiorMat = trackMat(createInteriorMappingMaterial(sunDir));
   const plasterMat = trackMat(new THREE.MeshStandardMaterial({
     color: 0xffffff,
+    vertexColors: true,
     map: pbrSets?.plaster?.map || null,
     normalMap: pbrSets?.plaster?.normalMap || null,
     normalScale: new THREE.Vector2(0.28, 0.28),
@@ -238,8 +239,11 @@ export function buildPrototypeCorridor({
   const awningColors = [];
   const shopSignItems = [];
   const aoStripTransforms = [];
-  const facadeSkinTransforms = [];
-  const facadeSkinColors = [];
+  const skinPos = [];
+  const skinNorm = [];
+  const skinUv = [];
+  const skinColor = [];
+  const tmpSkinColor = new THREE.Color();
 
   const protoTintPalette = [0xffffff, 0xf7eee0, 0xefe3d2, 0xe8e2d8, 0xe6d4bc, 0xf2ded2];
 
@@ -296,21 +300,39 @@ export function buildPrototypeCorridor({
       const totalH = wallTop - baseGrade;
       if (totalH < 5.0) continue;
 
-      // Add subtle PBR plaster relief overlay slab extending down to building baseY (zero floating!)
-      if (streetFacing && len >= 6.0) {
-        const skinBottom = Math.min(b.baseY ?? baseGrade, baseGrade);
-        const skinH = Math.max(2.0, wallTop - skinBottom);
-        facadeSkinTransforms.push({
-          x: midX + nx * 0.02,
-          y: skinBottom + skinH * 0.5,
-          z: midZ + nz * 0.02,
-          ry: yaw,
-          sx: len - 0.04,
-          sy: skinH - 0.06,
-          sz: 0.03,
-        });
-        facadeSkinColors.push(new THREE.Color(protoTintPalette[Math.floor(rand() * protoTintPalette.length)]));
-      }
+      // Opaque CC0 PBR plaster skin on EVERY non-real wall receiving Interior Mapping
+      // (hides underlying procedural window pattern cleanly while preserving P-toggle rollback)
+      const skinBottom = Math.min(b.baseY ?? baseGrade, baseGrade);
+      const skinH = Math.max(2.0, wallTop - skinBottom);
+      const inset = 0.015;
+      const pushOff = 0.04;
+      const tx = dx / len;
+      const tz = dz / len;
+      const x0 = a.x + tx * inset + nx * pushOff;
+      const z0 = a.z + tz * inset + nz * pushOff;
+      const x1 = c.x - tx * inset + nx * pushOff;
+      const z1 = c.z - tz * inset + nz * pushOff;
+      const spanW = Math.max(0.2, len - inset * 2);
+      const uMax = spanW / 4.2;
+      const vMax = skinH / 4.2;
+      // Ensure front face (+outward normal) uses CCW winding in world space
+      const ex = x1 - x0;
+      const ez = z1 - z0;
+      const crossDot = (-ez * nx + ex * nz);
+      const pA = crossDot >= 0 ? [x0, z0, 0, uMax] : [x1, z1, uMax, 0];
+      const pB = crossDot >= 0 ? [x1, z1, uMax, 0] : [x0, z0, 0, uMax];
+      skinPos.push(
+        pA[0], skinBottom, pA[1],
+        pB[0], skinBottom, pB[1],
+        pB[0], wallTop, pB[1],
+        pA[0], skinBottom, pA[1],
+        pB[0], wallTop, pB[1],
+        pA[0], wallTop, pA[1]
+      );
+      for (let k = 0; k < 6; k++) skinNorm.push(nx, 0, nz);
+      skinUv.push(pA[2], 0, pB[2], 0, pB[2], vMax, pA[2], 0, pB[2], vMax, pA[2], vMax);
+      tmpSkinColor.setHex(protoTintPalette[Math.floor(rand() * protoTintPalette.length)]);
+      for (let k = 0; k < 6; k++) skinColor.push(tmpSkinColor.r, tmpSkinColor.g, tmpSkinColor.b);
 
       // Ground-floor commercial storefront awnings & crisp Turkish signage on street-facing edges
       if (b.hasStorefront && streetFacing && len >= 5.2) {
@@ -321,36 +343,38 @@ export function buildPrototypeCorridor({
           const frac = (bay + 0.5) / bayCount;
           const bx = a.x + dx * (0.04 + frac * 0.92);
           const bz = a.z + dz * (0.04 + frac * 0.92);
-          const awY = baseGrade + 3.0;
+          // Awning wall-side top edge = 2.86 + 0.71*sin(0.24) + 0.04*cos(0.24) = 3.07 m
+          // Cleanly below shop sign bottom (3.55 - 0.27 = 3.28 m) => +21 cm vertical gap
+          const awY = baseGrade + 2.86;
           awningTransforms.push({
-            x: bx + nx * 0.78,
+            x: bx + nx * 0.75,
             y: awY,
-            z: bz + nz * 0.78,
-            rx: 0.28,
+            z: bz + nz * 0.75,
+            rx: 0.24,
             ry: yaw,
             sx: bayW * 0.86,
-            sy: 0.09,
-            sz: 1.48,
+            sy: 0.08,
+            sz: 1.42,
           });
           awningColors.push(new THREE.Color(awColor));
 
-          // Ground-floor glass shopfront display window (interior mapping, proud of plaster skin)
+          // Ground-floor glass shopfront display window (top at 2.66 m, cleanly below awning)
           windowTransforms.push({
             x: bx + nx * 0.095,
-            y: baseGrade + 1.52,
+            y: baseGrade + 1.50,
             z: bz + nz * 0.095,
             ry: yaw,
             sx: bayW * 0.82,
-            sy: 2.38,
+            sy: 2.32,
             sz: 1,
           });
 
-          // Shop sign fascia above awning
+          // Shop sign fascia centered at 3.55 m (3.28..3.82 m): clear of awning (3.07 m) & upper sill (4.50 m)
           if (rand() < 0.72) {
             shopSignItems.push({
-              x: bx + nx * 0.16,
-              y: baseGrade + 3.48,
-              z: bz + nz * 0.16,
+              x: bx + nx * 0.14,
+              y: baseGrade + 3.55,
+              z: bz + nz * 0.14,
               ry: yaw,
               w: Math.min(3.4, bayW * 0.82),
               spec: SHOP_SIGNS[Math.floor(rand() * SHOP_SIGNS.length)],
@@ -466,7 +490,18 @@ export function buildPrototypeCorridor({
     return mesh;
   };
 
-  addInstanced(group, new THREE.BoxGeometry(1, 1, 1), plasterMat, facadeSkinTransforms, 'Proto_FacadeSkins', { colors: facadeSkinColors });
+  if (skinPos.length > 0) {
+    const skinGeo = trackGeo(new THREE.BufferGeometry());
+    skinGeo.setAttribute('position', new THREE.Float32BufferAttribute(skinPos, 3));
+    skinGeo.setAttribute('normal', new THREE.Float32BufferAttribute(skinNorm, 3));
+    skinGeo.setAttribute('uv', new THREE.Float32BufferAttribute(skinUv, 2));
+    skinGeo.setAttribute('color', new THREE.Float32BufferAttribute(skinColor, 3));
+    const skinMesh = new THREE.Mesh(skinGeo, plasterMat);
+    skinMesh.name = 'Proto_FacadeSkins';
+    skinMesh.castShadow = false;
+    skinMesh.receiveShadow = true;
+    group.add(skinMesh);
+  }
   addInstanced(group, new THREE.PlaneGeometry(1, 1), interiorMat, windowTransforms, 'Proto_InteriorWindows', { receiveShadow: false });
   addInstanced(lodGroup, new THREE.BoxGeometry(1, 1, 1), marbleMat, sillTransforms, 'Proto_WindowSills');
   addInstanced(lodGroup, new THREE.BoxGeometry(1, 1, 1), darkMetalMat, frameTransforms, 'Proto_WindowFrames');
@@ -479,7 +514,7 @@ export function buildPrototypeCorridor({
 
   // Merge shop signs via small textured sign planes (only ~10–14 signs in corridor)
   if (shopSignItems.length > 0) {
-    const signGeo = trackGeo(new THREE.PlaneGeometry(1, 0.56));
+    const signGeo = trackGeo(new THREE.PlaneGeometry(1, 0.54));
     const texCache = new Map();
     const signGroup = new THREE.Group();
     signGroup.name = 'Proto_ShopSigns';
