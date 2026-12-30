@@ -267,17 +267,34 @@ export function applyWindSway(material, sharedUniforms, amplitude = 0.14) {
 }
 
 /**
- * Injects world-space multi-scale anti-tiling variation (and hillside slope earth/limestone blending
- * for terrain) into MeshStandardMaterial via onBeforeCompile. Works cleanly alongside PBR maps.
+ * Injects world-space multi-scale anti-tiling variation (and slope earth/limestone blending
+ * for terrain, courtyard garden/stone/earth blending for residential lots, furrow bands for
+ * farmland, oil/wear variation for industrial, and excavated soil for construction) into
+ * MeshStandardMaterial via onBeforeCompile. Zero extra draw calls or textures.
  */
-export function applyWorldSurfaceShader(material, { mode = 'landuse', slopeRockTint = 0x776d61, drySoilTint = 0x7b7152 } = {}) {
+export function applyWorldSurfaceShader(
+  material,
+  { mode = 'landuse', slopeRockTint = 0x776d61, drySoilTint = 0x7b7152 } = {}
+) {
+  const modeMap = {
+    landuse: 0.0,
+    terrain: 1.0,
+    asphalt: 2.0,
+    residential: 3.0,
+    commercial: 4.0,
+    industrial: 5.0,
+    farmland: 6.0,
+    construction: 7.0,
+    park: 8.0,
+  };
+  const modeId = modeMap[mode] ?? 0.0;
   const rockCol = new THREE.Color(slopeRockTint);
   const soilCol = new THREE.Color(drySoilTint);
 
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uRockColor = { value: rockCol };
     shader.uniforms.uDrySoilColor = { value: soilCol };
-    shader.uniforms.uSurfaceMode = { value: mode === 'terrain' ? 1.0 : mode === 'asphalt' ? 2.0 : 0.0 };
+    shader.uniforms.uSurfaceMode = { value: modeId };
 
     shader.vertexShader =
       'varying vec3 vSurfWorldPos;\nvarying vec3 vSurfWorldNormal;\n' + shader.vertexShader;
@@ -323,33 +340,151 @@ export function applyWorldSurfaceShader(material, { mode = 'landuse', slopeRockT
       `
       #include <color_fragment>
       vec2 wp = vSurfWorldPos.xz;
-      float macroN = surfNoise(wp * 0.018);
-      float medN = surfNoise(wp * 0.075 + 19.3);
-      float fineN = surfNoise(wp * 0.28 + 7.1);
-      float fbm = macroN * 0.55 + medN * 0.30 + fineN * 0.15;
+      float macroN = surfNoise(wp * 0.015);
+      float blockN = surfNoise(wp * 0.042 + 11.7);
+      float medN = surfNoise(wp * 0.095 + 19.3);
+      float fineN = surfNoise(wp * 0.34 + 7.1);
+      float fbm = macroN * 0.44 + blockN * 0.24 + medN * 0.20 + fineN * 0.12;
 
-      if (uSurfaceMode > 1.5) {
-        // Asphalt anti-tiling macro tire-track & aggregate variation
-        float wear = mix(0.86, 1.14, fbm);
+      if (uSurfaceMode > 7.5) {
+        // Park / forest / cemetery: rich meadow moss, sunlit grass & dappled leaf litter
+        vec3 mossCol = vec3(0.11, 0.17, 0.08);
+        vec3 warmMeadow = vec3(0.32, 0.33, 0.16);
+        float patchMask = smoothstep(0.32, 0.72, macroN * 0.65 + medN * 0.35);
+        diffuseColor.rgb *= mix(0.76, 1.24, fbm);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mossCol * mix(0.9, 1.35, fineN), smoothstep(0.62, 0.90, 1.0 - blockN) * 0.34);
+        diffuseColor.rgb = mix(diffuseColor.rgb, warmMeadow * mix(0.85, 1.2, fineN), patchMask * 0.26);
+      } else if (uSurfaceMode > 6.5) {
+        // Construction / brownfield: excavated earth mounds, pale gravel & sparse weeds
+        vec3 gravelCol = vec3(0.46, 0.43, 0.38);
+        vec3 weedCol = vec3(0.20, 0.26, 0.13);
+        float gravelMask = smoothstep(0.46, 0.76, medN * 0.6 + fineN * 0.4);
+        float weedMask = smoothstep(0.68, 0.90, macroN * 0.55 + (1.0 - fineN) * 0.45);
+        diffuseColor.rgb *= mix(0.72, 1.26, fbm);
+        diffuseColor.rgb = mix(diffuseColor.rgb, gravelCol * mix(0.82, 1.18, fineN), gravelMask * 0.45);
+        diffuseColor.rgb = mix(diffuseColor.rgb, weedCol, weedMask * 0.32);
+      } else if (uSurfaceMode > 5.5) {
+        // Farmland: subtle plowed-furrow stripes mixed with soil & crop greens
+        float furrow = 0.5 + 0.5 * sin(dot(wp, vec2(0.82, 0.57)) * 1.45 + macroN * 1.8);
+        vec3 cropCol = vec3(0.22, 0.31, 0.12);
+        vec3 plowedSoil = vec3(0.29, 0.22, 0.15);
+        float fieldSwitch = smoothstep(0.35, 0.65, macroN);
+        diffuseColor.rgb *= mix(0.80, 1.18, fbm) * mix(0.90, 1.08, furrow);
+        diffuseColor.rgb = mix(diffuseColor.rgb, cropCol * mix(0.85, 1.2, fineN), fieldSwitch * 0.38);
+        diffuseColor.rgb = mix(diffuseColor.rgb, plowedSoil * mix(0.85, 1.15, furrow), (1.0 - fieldSwitch) * 0.40);
+      } else if (uSurfaceMode > 4.5) {
+        // Industrial: weathered concrete slabs, tire/oil darkening & aggregate patches
+        vec2 slab = abs(fract(wp * 0.11) - 0.5);
+        float seam = smoothstep(0.47, 0.498, max(slab.x, slab.y));
+        float stain = smoothstep(0.55, 0.85, medN * 0.6 + blockN * 0.4);
+        diffuseColor.rgb *= mix(0.78, 1.18, fbm);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.68, stain * 0.38);
+        diffuseColor.rgb *= mix(1.0, 0.78, seam * 0.65);
+      } else if (uSurfaceMode > 3.5) {
+        // Commercial / retail / plaza: warm travertine & concrete apron tonal tile variation
+        vec2 tileId = floor(wp * 0.22);
+        float tileVar = surfHash(tileId);
+        float subtleTint = mix(0.90, 1.10, tileVar);
+        diffuseColor.rgb *= mix(0.84, 1.14, fbm) * subtleTint;
+      } else if (uSurfaceMode > 2.5) {
+        // Residential lots: organic Turkish neighborhood courtyards (garden grass, warm stone, earth & concrete)
+        vec3 yardGrass = vec3(0.18, 0.27, 0.12);
+        vec3 courtyardStone = vec3(0.43, 0.40, 0.36);
+        vec3 gardenSoil = vec3(0.34, 0.28, 0.21);
+        float yardMask = smoothstep(0.28, 0.64, macroN * 0.55 + blockN * 0.45);
+        float stoneMask = smoothstep(0.54, 0.82, blockN * 0.5 + medN * 0.5);
+        float soilMask = smoothstep(0.58, 0.84, (1.0 - macroN) * 0.45 + medN * 0.55);
+        float shade = mix(0.78, 1.20, fbm);
+        diffuseColor.rgb = mix(diffuseColor.rgb * shade, courtyardStone * mix(0.86, 1.14, fineN), stoneMask * 0.48);
+        diffuseColor.rgb = mix(diffuseColor.rgb, gardenSoil * mix(0.85, 1.18, fineN), soilMask * 0.34);
+        diffuseColor.rgb = mix(diffuseColor.rgb, yardGrass * mix(0.84, 1.24, fineN), yardMask * 0.44);
+      } else if (uSurfaceMode > 1.5) {
+        // Asphalt: multi-scale aggregate wear, subtle dark repair patches & oil variation
+        float patchMask = smoothstep(0.66, 0.82, medN * 0.65 + blockN * 0.35);
+        float wear = mix(0.80, 1.18, fbm);
         diffuseColor.rgb *= wear;
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.72, patchMask * 0.36);
       } else if (uSurfaceMode > 0.5) {
-        // Terrain hillside: natural grass patches -> dry summer soil -> steep limestone rock
+        // Terrain hillside: valley olive grass -> warm summer dry earth -> steep limestone outcrops
         float slope = 1.0 - clamp(abs(vSurfWorldNormal.y), 0.0, 1.0);
-        float rockMask = smoothstep(0.032, 0.15, slope + (fbm - 0.5) * 0.045);
-        float dryMask = smoothstep(0.35, 0.78, macroN * 0.7 + clamp(vSurfWorldPos.y / 140.0, 0.0, 0.5));
-        float microShade = mix(0.84, 1.16, fbm);
+        float rockMask = smoothstep(0.028, 0.14, slope + (fbm - 0.5) * 0.05);
+        float dryMask = smoothstep(0.32, 0.76, macroN * 0.65 + clamp(vSurfWorldPos.y / 135.0, 0.0, 0.55));
+        float groveTint = smoothstep(0.52, 0.84, blockN * 0.6 + (1.0 - macroN) * 0.4);
+        float microShade = mix(0.78, 1.22, fbm);
         diffuseColor.rgb *= microShade;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.14, 0.21, 0.10) * microShade, groveTint * 0.34);
         diffuseColor.rgb = mix(diffuseColor.rgb, uDrySoilColor * microShade, dryMask * 0.52);
-        diffuseColor.rgb = mix(diffuseColor.rgb, uRockColor * mix(0.82, 1.18, fineN), rockMask * 0.85);
+        diffuseColor.rgb = mix(diffuseColor.rgb, uRockColor * mix(0.80, 1.20, fineN), rockMask * 0.86);
       } else {
-        // Landuse polygons: break up repeating PBR seams across large yards/woods/lots
-        float landMod = mix(0.85, 1.15, fbm);
+        // Generic landuse polygons: break up repeating PBR seams across large yards/woods/lots
+        float landMod = mix(0.80, 1.20, fbm);
         diffuseColor.rgb *= landMod;
       }
       `
     );
   };
-  material.customProgramCacheKey = () => `world_surface_${mode}`;
+  material.customProgramCacheKey = () => `world_surface_v2_${mode}`;
+  return material;
+}
+
+/**
+ * Injects subtle world-space tonal weathering, ground-base ambient occlusion darkening,
+ * and per-building hue/value drift into procedural neighborhood facade materials so
+ * repeated 512px facade styles look organically varied across all ~1,946 buildings.
+ */
+export function applyFacadeWeatheringShader(material, { cacheTag = 'facade' } = {}) {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      'varying vec3 vFacWorldPos;\n' + shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <worldpos_vertex>',
+      `
+      #include <worldpos_vertex>
+      vec4 facWp = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        facWp = instanceMatrix * facWp;
+      #endif
+      facWp = modelMatrix * facWp;
+      vFacWorldPos = facWp.xyz;
+      `
+    );
+
+    shader.fragmentShader =
+      `
+      varying vec3 vFacWorldPos;
+      float facHash(vec2 p) {
+        return fract(sin(dot(p, vec2(41.7, 289.1))) * 43758.5453);
+      }
+      float facNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = facHash(i);
+        float b = facHash(i + vec2(1.0, 0.0));
+        float c = facHash(i + vec2(0.0, 1.0));
+        float d = facHash(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+      ` + shader.fragmentShader;
+
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `
+      #include <color_fragment>
+      // Per-building-block world-space tonal shift (prevents identical neighboring apartments)
+      vec2 bCell = floor(vFacWorldPos.xz * 0.055);
+      float cellShift = facHash(bCell);
+      float cellWarm = facHash(bCell + 13.7);
+      // Smooth world-space plaster weathering & rain streak modulation
+      float streak = facNoise(vec2(vFacWorldPos.x * 0.22 + vFacWorldPos.z * 0.22, vFacWorldPos.y * 0.07));
+      float macroW = facNoise(vFacWorldPos.xz * 0.09 + vFacWorldPos.y * 0.04);
+      float tonal = mix(0.84, 1.12, cellShift) * mix(0.90, 1.08, streak * 0.6 + macroW * 0.4);
+      vec3 tintShift = mix(vec3(0.95, 0.97, 1.02), vec3(1.04, 1.00, 0.94), cellWarm);
+      diffuseColor.rgb *= tonal * tintShift;
+      `
+    );
+  };
+  material.customProgramCacheKey = () => `facade_weather_${cacheTag}`;
   return material;
 }
 

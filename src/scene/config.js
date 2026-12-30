@@ -73,11 +73,11 @@ export const ROAD_STYLES = {
 };
 
 export const SUNSET_COLORS = {
-  fog: 0xdda883,
-  horizon: 0xf7b97c,
-  zenith: 0x263a64,
-  sun: 0xffcf99,
-  hemiSky: 0xc2cde0,
-  hemiGround: 0x827262,
+  fog: 0xcfb6a2,
+  horizon: 0xf4be8a,
+  zenith: 0x243a68,
+  sun: 0xffd5a6,
+  hemiSky: 0xbad0ec,
+  hemiGround: 0x766c62,
   lampGlow: 0xffca72,
 };

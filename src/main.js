@@ -13,7 +13,7 @@ import { createHud } from './scene/hud.js';
 import { loadTerrain } from './scene/terrain.js';
 import { loadPbrTextures } from './scene/pbrShaders.js';
 import { buildPrototypeCorridor } from './scene/prototypeCorridor.js';
-import { createQualityManager } from './scene/qualityManager.js';
+import { createQualityManager, detectSoftwareGl, QUALITY_PROFILES } from './scene/qualityManager.js';
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
@@ -85,12 +85,49 @@ async function init() {
   const canvas = document.getElementById('scene-canvas');
   if (!canvas) throw new Error('Sahne canvas elemanı bulunamadı.');
 
+  const params = new URLSearchParams(window.location.search);
+  const requestedQuality = params.get('quality');
+
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
-    powerPreference: 'high-performance',
+    powerPreference: 'default',
+    failIfMajorPerformanceCaveat: false,
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+  let contextLost = false;
+  let resumeLoop = null;
+  canvas.addEventListener(
+    'webglcontextlost',
+    (e) => {
+      e.preventDefault();
+      contextLost = true;
+      console.warn('WebGL bağlamı kaybedildi; yeniden kurulması bekleniyor.');
+    },
+    false
+  );
+  canvas.addEventListener(
+    'webglcontextrestored',
+    () => {
+      contextLost = false;
+      console.info('WebGL bağlamı geri yüklendi.');
+      resumeLoop?.();
+    },
+    false
+  );
+
+  const isSoftwareGl = detectSoftwareGl(renderer);
+  const initialProfileId =
+    requestedQuality && QUALITY_PROFILES[requestedQuality]
+      ? requestedQuality
+      : isSoftwareGl
+        ? 'low'
+        : 'high';
+  const initialQuality = QUALITY_PROFILES[initialProfileId];
+
+  renderer.setPixelRatio(
+    isSoftwareGl ? 1.0 : Math.min(window.devicePixelRatio || 1, initialQuality.pixelRatioCap)
+  );
   renderer.setSize(window.innerWidth, window.innerHeight);
 
   const scene = new THREE.Scene();
@@ -104,13 +141,21 @@ async function init() {
   camera.position.set(0, 14, 24);
 
   setInitialLoading(8, 'Gün batımı atmosferi hazırlanıyor…');
-  const atmosphere = createAtmosphere(renderer, scene, camera);
+  const atmosphere = createAtmosphere(renderer, scene, camera, {
+    isSoftwareGl,
+    initialShadowSize: initialQuality.shadowMapSize,
+    enableShadows: initialQuality.shadows,
+    enableBloom: initialQuality.bloom,
+    bloomStrength: initialQuality.bloomStrength,
+  });
   await nextFrame();
 
   // Fetch OSM, boundary, Panoramax facades, Copernicus DEM, Overture heights & CC0 PBR maps in parallel
   setInitialLoading(18, 'OpenStreetMap, DEM ve PBR verileri indiriliyor…');
   const projection = new LocalProjection(MAP_CONFIG.originLat, MAP_CONFIG.originLon);
-  const maxAnisotropy = renderer.capabilities.getMaxAnisotropy?.() || 8;
+  const maxAnisotropy = isSoftwareGl
+    ? 1
+    : Math.max(1, Math.min(8, renderer.capabilities.getMaxAnisotropy?.() || 4));
 
   const [osmRes, boundaryData, realFacades, terrain, buildingHeightsExt, pbrResult] = await Promise.all([
     fetch(MAP_CONFIG.osmUrl),
@@ -197,7 +242,6 @@ async function init() {
   const spawnPos = mapData.findSpawnPoint();
 
   // Check if user opened directly in prototype mode (?proto=1)
-  const params = new URLSearchParams(window.location.search);
   const startInProto = params.get('proto') === '1';
   const initialSpawn = startInProto
     ? {
@@ -238,7 +282,7 @@ async function init() {
     atmosphere,
     prototypeGroup: prototypeData.group,
     buildingData,
-    initialProfile: params.get('quality') || null,
+    initialProfile: initialProfileId,
   });
 
   const hud = createHud({
@@ -427,7 +471,9 @@ async function init() {
   qualityManager.update(0.016, camera.position);
   atmosphere.update(car.getState(), 0);
   prototypeData.update(0);
-  atmosphere.composer.render();
+  if (!contextLost && !renderer.getContext().isContextLost()) {
+    atmosphere.render();
+  }
 
   hud.setLoadingProgress(100, 'Hazır!');
   await new Promise((r) => setTimeout(r, 250));
@@ -440,17 +486,17 @@ async function init() {
   let stopped = false;
 
   function afterDraw(cb) {
-    if (stopped) return;
+    if (stopped || contextLost) return;
     const gl = renderer.getContext();
-    if (!gl || typeof gl.fenceSync !== 'function') {
+    if (!gl || gl.isContextLost() || typeof gl.fenceSync !== 'function') {
       window.setTimeout(cb, 80);
       return;
     }
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
     const poll = () => {
-      if (stopped) {
-        if (sync) gl.deleteSync(sync);
+      if (stopped || contextLost || gl.isContextLost()) {
+        if (sync && !gl.isContextLost()) gl.deleteSync(sync);
         return;
       }
       const state = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
@@ -465,7 +511,7 @@ async function init() {
   }
 
   function animate(now) {
-    if (stopped) return;
+    if (stopped || contextLost || renderer.getContext().isContextLost()) return;
     const ts = typeof now === 'number' ? now : performance.now();
     const dt = Math.min(Math.max((ts - lastTime) / 1000, 0.001), 0.05);
     lastTime = ts;
@@ -478,7 +524,7 @@ async function init() {
     propsData.update?.(elapsed);
     qualityManager.update(dt, camera.position);
     atmosphere.update(carState, elapsed);
-    atmosphere.composer.render();
+    atmosphere.render();
     if (window.__CITY_APP__) window.__CITY_APP__.frameCount += 1;
 
     hud.update(carState, car.getCameraModeLabel());
@@ -489,6 +535,12 @@ async function init() {
       requestAnimationFrame(animate);
     }
   }
+
+  resumeLoop = () => {
+    if (stopped || contextLost) return;
+    lastTime = performance.now();
+    requestAnimationFrame(animate);
+  };
 
   requestAnimationFrame(animate);
 }

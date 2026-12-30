@@ -9,6 +9,7 @@ import {
   hashString,
   seededRandom,
 } from './projection.js';
+import { applyFacadeWeatheringShader } from './pbrShaders.js';
 
 const MIN_BUILDING_HEIGHT = 2.8;
 const MAX_BUILDING_HEIGHT = 90.0;
@@ -972,8 +973,8 @@ function addMosqueArchitecture({
   glowBucket,
 }) {
   const minSpan = obb ? Math.min(obb.w, obb.d) : Math.sqrt(area);
-  const domeR = THREE.MathUtils.clamp(minSpan * 0.35, 3.6, 8.6);
-  const drumH = THREE.MathUtils.clamp(domeR * 0.44, 2.2, 3.6);
+  const domeR = THREE.MathUtils.clamp(minSpan * 0.34, 3.6, 7.8);
+  const drumH = THREE.MathUtils.clamp(domeR * 0.42, 2.0, 3.3);
 
   // Drum (12-sided stone kasnak collar) + projecting upper cornice collar
   const drumGeom = new THREE.CylinderGeometry(domeR * 1.02, domeR * 1.09, drumH, 12);
@@ -1054,8 +1055,8 @@ function addMosqueArchitecture({
   }
 
   // Minaret placement: 2 for large mosques (> 240 m²), 1 otherwise — strictly anchored to baseY/streetGradeY!
-  const minaretCount = area > 240 ? 2 : 1;
-  const minaretAboveGrade = THREE.MathUtils.clamp(height + 16.5 + domeR * 1.15, 27, 38);
+  const minaretCount = area > 280 ? 2 : 1;
+  const minaretAboveGrade = THREE.MathUtils.clamp(height + 14.5 + domeR * 1.05, 24, 34);
   const ux = obb ? obb.ux : 1;
   const uz = obb ? obb.uz : 0;
   const vx = obb ? obb.vx : 0;
@@ -1302,21 +1303,22 @@ export function buildBuildings({
   });
   const mosqueStoneMat = new THREE.MeshStandardMaterial({
     name: 'mosque_stone',
+    color: 0xe6ddd0,
     map: textures.mosqueStone.map,
     normalMap: textures.mosqueStone.normalMap || null,
-    normalScale: new THREE.Vector2(0.55, 0.55),
+    normalScale: new THREE.Vector2(0.62, 0.62),
     roughnessMap: textures.mosqueStone.roughnessMap,
-    roughness: 1.0,
+    roughness: 0.94,
     metalness: 0.02,
   });
   const mosqueTrimMat = new THREE.MeshStandardMaterial({
     name: 'mosque_limestone_trim',
-    color: 0xe6dcc8,
+    color: 0xd9cbb6,
     map: pbrSets?.marble?.map || pbrConcrete?.map || null,
     normalMap: pbrSets?.marble?.normalMap || pbrConcrete?.normalMap || null,
-    normalScale: new THREE.Vector2(0.32, 0.32),
-    roughness: 0.72,
-    metalness: 0.04,
+    normalScale: new THREE.Vector2(0.36, 0.36),
+    roughness: 0.78,
+    metalness: 0.03,
   });
   const mosqueWindowMat = new THREE.MeshStandardMaterial({
     name: 'mosque_stained_glass',
@@ -1355,9 +1357,16 @@ export function buildBuildings({
   });
 
   // Base always-visible buckets (core building shells + roofs + real Panoramax facades + mosques)
-  const facadeBuckets = textures.facadeStyles.map((s) => new MaterialBucket(s.material));
-  const groundBuckets = textures.facadeStyles.map((s) => new MaterialBucket(s.groundMaterial));
-  const storefrontBuckets = textures.storefrontStyles.map((s) => new MaterialBucket(s.material));
+  // Apply subtle world-space per-block weathering so neighboring apartments never look cloned.
+  const facadeBuckets = textures.facadeStyles.map((s) =>
+    new MaterialBucket(applyFacadeWeatheringShader(s.material, { cacheTag: `fac_${s.category || 'apt'}` }))
+  );
+  const groundBuckets = textures.facadeStyles.map((s) =>
+    new MaterialBucket(applyFacadeWeatheringShader(s.groundMaterial, { cacheTag: `gnd_${s.category || 'apt'}` }))
+  );
+  const storefrontBuckets = textures.storefrontStyles.map((s) =>
+    new MaterialBucket(applyFacadeWeatheringShader(s.material, { cacheTag: 'storefront' }))
+  );
   const realFacadeBuckets = realFacadeTextures.map((tex, i) => {
     if (!tex) return null;
     const mat = new THREE.MeshStandardMaterial({
@@ -1381,8 +1390,8 @@ export function buildBuildings({
   const mosqueGoldBucket = new MaterialBucket(mosqueGoldMat);
   const mosqueGlowBucket = new MaterialBucket(mosqueGlowMat, { castShadow: false, receiveShadow: false });
 
-  // 160m x 160m spatial LOD cells for Tier-1 (balconies/cornices/solar/elevator towers) & Tier-0 (downspouts/chimneys/AC)
-  const LOD_CELL_SIZE = 160;
+  // 250m x 250m spatial LOD cells for Tier-1 (balconies/cornices/solar/elevator towers) & Tier-0 (downspouts/chimneys/AC)
+  const LOD_CELL_SIZE = 250;
   const detailCellsMap = new Map();
   const getDetailCell = (cx, cz) => {
     const gx = Math.floor(cx / LOD_CELL_SIZE);
@@ -1687,22 +1696,22 @@ export function buildBuildings({
           );
         }
 
-        // Tier-1 Detail: Slim architectural balconies + top roof cornice + long-wall pilasters + downspout
+        // Tier-1 Detail: Slim architectural balconies + top roof cornice + belt courses + pilasters + downspout
         if (!inPrototype && !isHole && !isServiceSmall && detailCell) {
-          if (height >= 6.8 && edgeLen >= 4.2) {
-            addEdgeCornice(a, c, roofY - 0.10, 0.18, 0.16, detailCell.t1Trim.builder);
+          if (height >= 5.6 && edgeLen >= 3.6) {
+            addEdgeCornice(a, c, roofY - 0.10, 0.20, 0.18, detailCell.t1Trim.builder);
           }
-          // Break up long megablock walls (>= 15 m) with intermediate architectural pilasters + belt cornice
-          if (edgeLen >= 15.0 && height >= 6.0) {
+          // Break up medium and large walls (>= 11 m) with intermediate architectural pilasters + belt cornice
+          if (edgeLen >= 11.0 && height >= 6.0) {
             const beltY = streetGradeY + (hasStorefront ? STOREFRONT_HEIGHT + 0.08 : GROUND_PLINTH_HEIGHT + 0.06);
             if (beltY + 0.8 < roofY) {
-              addEdgeCornice(a, c, beltY, 0.14, 0.14, detailCell.t1Trim.builder);
+              addEdgeCornice(a, c, beltY, 0.15, 0.15, detailCell.t1Trim.builder);
             }
             const ux = (c.x - a.x) / edgeLen;
             const uz = (c.z - a.z) / edgeLen;
             const nx = -uz;
             const nz = ux;
-            const pilCount = Math.min(3, Math.floor(edgeLen / 10.5));
+            const pilCount = Math.min(3, Math.floor(edgeLen / 9.5));
             const pBase = Math.max(baseY, streetGradeY - 0.25);
             for (let p = 1; p <= pilCount; p++) {
               const frac = p / (pilCount + 1);
@@ -1721,12 +1730,12 @@ export function buildBuildings({
               );
             }
           }
-          if (height >= 9.0 && edgeLen >= 6.2 && (edgeLen >= 14.0 || rand() < 0.44)) {
-            const balW = Math.min(3.4, edgeLen * 0.42);
-            const balD = 0.88;
+          if (height >= 6.4 && edgeLen >= 5.2 && (edgeLen >= 11.5 || rand() < 0.68)) {
+            const balW = Math.min(3.6, edgeLen * 0.44);
+            const balD = 0.92;
             const startFloorY = hasStorefront ? streetGradeY + STOREFRONT_HEIGHT : streetGradeY + GROUND_PLINTH_HEIGHT;
-            const floorStep = 3.2;
-            for (let fy = startFloorY + 0.15; fy + 2.4 < roofY; fy += floorStep) {
+            const floorStep = 3.1;
+            for (let fy = startFloorY + 0.15; fy + 2.3 < roofY; fy += floorStep) {
               if (
                 addBalconyOnEdge(
                   a,
@@ -1744,8 +1753,8 @@ export function buildBuildings({
               }
             }
           }
-          // Tier-0 Close Detail: vertical corner downspout on long facades
-          if (height >= 7.0 && edgeLen >= 7.5 && i % 2 === 0) {
+          // Tier-0 Close Detail: vertical corner downspout on facades
+          if (height >= 6.2 && edgeLen >= 6.0 && i % 2 === 0) {
             addDownspout(a, c, Math.max(baseY, streetGradeY - 0.3), roofY - 0.15, detailCell.t0Spout.builder);
           }
         }

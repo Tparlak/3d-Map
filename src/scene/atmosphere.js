@@ -165,12 +165,59 @@ function buildLightBasis(sunDirection) {
   return { forward, right, up };
 }
 
-export function createAtmosphere(renderer, scene, camera) {
+function supportsHalfFloatRenderTarget(renderer) {
+  try {
+    const gl = renderer?.getContext?.();
+    if (!gl || gl.isContextLost()) return false;
+    if (renderer.capabilities?.isWebGL2) {
+      return Boolean(
+        gl.getExtension('EXT_color_buffer_float') ||
+        gl.getExtension('EXT_color_buffer_half_float')
+      );
+    }
+    return Boolean(
+      gl.getExtension('EXT_color_buffer_half_float') ||
+      gl.getExtension('WEBGL_color_buffer_float')
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isRenderTargetComplete(renderer, rt) {
+  try {
+    const gl = renderer?.getContext?.();
+    if (!gl || gl.isContextLost() || !rt) return false;
+    const prevTarget = renderer.getRenderTarget();
+    renderer.setRenderTarget(rt);
+    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    renderer.setRenderTarget(prevTarget);
+    return status === gl.FRAMEBUFFER_COMPLETE;
+  } catch {
+    return false;
+  }
+}
+
+export function createAtmosphere(
+  renderer,
+  scene,
+  camera,
+  {
+    isSoftwareGl = false,
+    initialShadowSize = SHADOW_MAP_SIZE,
+    enableShadows = true,
+    enableBloom = true,
+    bloomStrength = 0.18,
+  } = {}
+) {
+  const gl = renderer.getContext();
+  const canUseHalfFloat = supportsHalfFloatRenderTarget(renderer);
+
   // Renderer color & shadow configuration
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = Boolean(enableShadows);
+  renderer.shadowMap.type = isSoftwareGl ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   // Compute golden-hour sun vector (West-Southwest, 18.5° elevation)
@@ -183,10 +230,11 @@ export function createAtmosphere(renderer, scene, camera) {
   ).normalize();
 
   const lightBasis = buildLightBasis(sunDirection);
-  const shadowTexelSize = (SHADOW_HALF_EXTENT * 2) / SHADOW_MAP_SIZE;
+  let shadowMapSize = Math.max(256, initialShadowSize || SHADOW_MAP_SIZE);
+  let shadowTexelSize = (SHADOW_HALF_EXTENT * 2) / shadowMapSize;
 
   // Subtle warm atmospheric haze for aerial perspective without muddy wash
-  scene.fog = new THREE.FogExp2(SUNSET_COLORS.fog, 0.00042);
+  scene.fog = new THREE.FogExp2(SUNSET_COLORS.fog, 0.00036);
   scene.background = new THREE.Color('#3d4868');
 
   // Sunset Sky Dome
@@ -198,25 +246,39 @@ export function createAtmosphere(renderer, scene, camera) {
   skyMesh.renderOrder = -1000;
   scene.add(skyMesh);
 
-  // Balanced PMREM environment map generated from sunset gradient dome
-  const pmremGenerator = new THREE.PMREMGenerator(renderer);
-  pmremGenerator.compileEquirectangularShader();
-  const envScene = new THREE.Scene();
-  const envGeo = new THREE.SphereGeometry(100, 32, 20);
-  const envMat = createSunsetSkyMaterial(sunDirection, false);
-  const envDome = new THREE.Mesh(envGeo, envMat);
-  envScene.add(envDome);
-  const envRT = pmremGenerator.fromScene(envScene, 0.04);
-  scene.environment = envRT.texture;
-  envGeo.dispose();
-  envMat.dispose();
-  pmremGenerator.dispose();
+  // Balanced PMREM environment map generated from sunset gradient dome (guarded for lost/limited contexts)
+  let envRT = null;
+  if (gl && !gl.isContextLost() && !isSoftwareGl && canUseHalfFloat) {
+    let pmremGenerator = null;
+    let envGeo = null;
+    let envMat = null;
+    try {
+      pmremGenerator = new THREE.PMREMGenerator(renderer);
+      const envScene = new THREE.Scene();
+      envGeo = new THREE.SphereGeometry(100, 32, 20);
+      envMat = createSunsetSkyMaterial(sunDirection, false);
+      const envDome = new THREE.Mesh(envGeo, envMat);
+      envScene.add(envDome);
+      envRT = pmremGenerator.fromScene(envScene, 0.04);
+      if (envRT?.texture && !gl.isContextLost()) {
+        scene.environment = envRT.texture;
+      }
+    } catch (err) {
+      console.warn('PMREM ortam haritası oluşturulamadı:', err);
+      envRT?.dispose?.();
+      envRT = null;
+    } finally {
+      envGeo?.dispose?.();
+      envMat?.dispose?.();
+      pmremGenerator?.dispose?.();
+    }
+  }
 
   // Primary golden-hour key sunlight with crisp shadow frustum following the car
-  const sunLight = new THREE.DirectionalLight(0xffca91, 2.85);
+  const sunLight = new THREE.DirectionalLight(0xffd2a1, 2.95);
   sunLight.name = 'SunsetKeyLight';
-  sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+  sunLight.castShadow = Boolean(enableShadows);
+  sunLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
   sunLight.shadow.camera.left = -SHADOW_HALF_EXTENT;
   sunLight.shadow.camera.right = SHADOW_HALF_EXTENT;
   sunLight.shadow.camera.top = SHADOW_HALF_EXTENT;
@@ -230,8 +292,8 @@ export function createAtmosphere(renderer, scene, camera) {
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  // Natural cool-neutral atmospheric sky fill light so shadowed facades, cars, and asphalt stay realistic
-  const fillLight = new THREE.DirectionalLight(0xb2c4df, 0.92);
+  // Natural cool atmospheric sky fill light so shadowed facades, cars, and asphalt stay realistic
+  const fillLight = new THREE.DirectionalLight(0xaec6e6, 1.04);
   fillLight.name = 'TwilightFillLight';
   fillLight.castShadow = false;
   fillLight.position.set(-sunDirection.x, 0.65, -sunDirection.z).normalize().multiplyScalar(220);
@@ -241,33 +303,99 @@ export function createAtmosphere(renderer, scene, camera) {
   const hemiLight = new THREE.HemisphereLight(
     SUNSET_COLORS.hemiSky,
     SUNSET_COLORS.hemiGround,
-    1.10
+    1.02
   );
   hemiLight.name = 'SunsetHemiLight';
   scene.add(hemiLight);
 
   // Postprocessing pipeline: Render -> subtle Bloom -> ACES + sRGB OutputPass
-  const initialSize = renderer.getSize(new THREE.Vector2());
-  const width = Math.max(1, initialSize.x || window.innerWidth);
-  const height = Math.max(1, initialSize.y || window.innerHeight);
+  // Only instantiated when HalfFloat render targets are supported and bloom is enabled.
+  let composer = null;
+  let bloomPass = null;
+  let outputPass = null;
+  let composerFailed = false;
 
-  const composer = new EffectComposer(renderer);
-  composer.setPixelRatio(renderer.getPixelRatio());
-  composer.setSize(width, height);
+  function ensureComposer(strength = bloomStrength) {
+    if (composer) return true;
+    if (composerFailed || !canUseHalfFloat || !gl || gl.isContextLost()) return false;
 
-  const renderPass = new RenderPass(scene, camera);
-  composer.addPass(renderPass);
+    try {
+      const initialSize = renderer.getSize(new THREE.Vector2());
+      const width = Math.max(1, initialSize.x || window.innerWidth);
+      const height = Math.max(1, initialSize.y || window.innerHeight);
 
-  const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(width, height),
-    0.18, // crisp sun/lamp highlight halo without milky haze
-    0.32,
-    0.91
-  );
-  composer.addPass(bloomPass);
+      const nextComposer = new EffectComposer(renderer);
+      nextComposer.setPixelRatio(renderer.getPixelRatio());
+      nextComposer.setSize(width, height);
 
-  const outputPass = new OutputPass();
-  composer.addPass(outputPass);
+      if (!isRenderTargetComplete(renderer, nextComposer.renderTarget1)) {
+        nextComposer.dispose?.();
+        composerFailed = true;
+        return false;
+      }
+
+      const renderPass = new RenderPass(scene, camera);
+      nextComposer.addPass(renderPass);
+
+      const nextBloomPass = new UnrealBloomPass(
+        new THREE.Vector2(width, height),
+        strength,
+        0.32,
+        0.91
+      );
+      nextComposer.addPass(nextBloomPass);
+
+      const nextOutputPass = new OutputPass();
+      nextComposer.addPass(nextOutputPass);
+
+      composer = nextComposer;
+      bloomPass = nextBloomPass;
+      outputPass = nextOutputPass;
+      return true;
+    } catch (err) {
+      console.warn('Postprocessing pipeline devre dışı bırakıldı:', err);
+      composerFailed = true;
+      composer = null;
+      bloomPass = null;
+      outputPass = null;
+      return false;
+    }
+  }
+
+  if (enableBloom && !isSoftwareGl && canUseHalfFloat) {
+    ensureComposer(bloomStrength);
+  }
+
+  function setBloomEnabled(enabled, strength = bloomStrength) {
+    if (enabled && canUseHalfFloat && !composerFailed && gl && !gl.isContextLost()) {
+      if (ensureComposer(strength)) {
+        bloomPass.enabled = true;
+        bloomPass.strength = strength;
+      }
+    } else if (bloomPass) {
+      bloomPass.enabled = false;
+      bloomPass.strength = strength;
+    }
+  }
+
+  function setShadowMapSize(nextSize) {
+    const clamped = Math.max(256, nextSize || SHADOW_MAP_SIZE);
+    if (clamped === shadowMapSize) return;
+    shadowMapSize = clamped;
+    shadowTexelSize = (SHADOW_HALF_EXTENT * 2) / shadowMapSize;
+    sunLight.shadow.map?.dispose?.();
+    sunLight.shadow.map = null;
+    sunLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+  }
+
+  function render() {
+    if (!gl || gl.isContextLost()) return;
+    if (composer && bloomPass?.enabled) {
+      composer.render();
+    } else {
+      renderer.render(scene, camera);
+    }
+  }
 
   // Scratch vectors to avoid per-frame allocations
   const _target = new THREE.Vector3();
@@ -302,6 +430,7 @@ export function createAtmosphere(renderer, scene, camera) {
   }
 
   function resize(newWidth, newHeight) {
+    if (!composer || !bloomPass) return;
     const w = Math.max(1, newWidth);
     const h = Math.max(1, newHeight);
     composer.setPixelRatio(renderer.getPixelRatio());
@@ -316,26 +445,34 @@ export function createAtmosphere(renderer, scene, camera) {
     scene.remove(fillLight);
     scene.remove(hemiLight);
 
-    if (scene.environment === envRT.texture) {
+    if (envRT && scene.environment === envRT.texture) {
       scene.environment = null;
     }
 
     skyGeo.dispose();
     skyMat.dispose();
-    envRT.dispose();
-    bloomPass.dispose?.();
-    outputPass.dispose?.();
-    composer.dispose?.();
+    envRT?.dispose?.();
+    bloomPass?.dispose?.();
+    outputPass?.dispose?.();
+    composer?.dispose?.();
   }
 
   return {
-    composer,
-    bloomPass,
+    get composer() {
+      return composer;
+    },
+    get bloomPass() {
+      return bloomPass;
+    },
     sunLight,
     fillLight,
     hemiLight,
     skyMesh,
     sunDirection,
+    canUseHalfFloat,
+    setBloomEnabled,
+    setShadowMapSize,
+    render,
     update,
     resize,
     dispose,

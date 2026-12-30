@@ -53,7 +53,7 @@ export const PROFILE_ORDER = ['low', 'medium', 'high', 'ultra'];
 export function detectSoftwareGl(renderer) {
   try {
     const gl = renderer?.getContext?.();
-    if (!gl) return true;
+    if (!gl || gl.isContextLost()) return true;
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const name = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
     return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(name);
@@ -74,7 +74,7 @@ export function createQualityManager({
   let activeId = initialProfile && QUALITY_PROFILES[initialProfile]
     ? initialProfile
     : isSoftwareGl
-      ? 'medium'
+      ? 'low'
       : 'high';
 
   let autoAdjust = false;
@@ -88,22 +88,33 @@ export function createQualityManager({
 
     if (renderer) {
       const targetRatio = isSoftwareGl ? 1.0 : Math.min(window.devicePixelRatio || 1, p.pixelRatioCap);
-      renderer.setPixelRatio(targetRatio);
-      renderer.setSize(window.innerWidth, window.innerHeight);
+      if (Math.abs(renderer.getPixelRatio() - targetRatio) > 0.01) {
+        renderer.setPixelRatio(targetRatio);
+      }
+      const size = { x: 0, y: 0, set(x, y) { this.x = x; this.y = y; return this; } };
+      renderer.getSize(size);
+      if (size.x !== window.innerWidth || size.y !== window.innerHeight) {
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      }
       renderer.shadowMap.enabled = !!p.shadows;
     }
 
     if (atmosphere) {
       if (atmosphere.sunLight) {
         atmosphere.sunLight.castShadow = !!p.shadows;
-        const nextSize = p.shadowMapSize;
-        if (atmosphere.sunLight.shadow.mapSize.x !== nextSize) {
-          atmosphere.sunLight.shadow.map?.dispose?.();
-          atmosphere.sunLight.shadow.map = null;
-          atmosphere.sunLight.shadow.mapSize.set(nextSize, nextSize);
+        if (p.shadows) {
+          if (atmosphere.setShadowMapSize) {
+            atmosphere.setShadowMapSize(p.shadowMapSize);
+          } else if (atmosphere.sunLight.shadow.mapSize.x !== p.shadowMapSize) {
+            atmosphere.sunLight.shadow.map?.dispose?.();
+            atmosphere.sunLight.shadow.map = null;
+            atmosphere.sunLight.shadow.mapSize.set(p.shadowMapSize, p.shadowMapSize);
+          }
         }
       }
-      if (atmosphere.bloomPass) {
+      if (atmosphere.setBloomEnabled) {
+        atmosphere.setBloomEnabled(!!p.bloom, p.bloomStrength);
+      } else if (atmosphere.bloomPass) {
         atmosphere.bloomPass.enabled = !!p.bloom;
         atmosphere.bloomPass.strength = p.bloomStrength;
       }

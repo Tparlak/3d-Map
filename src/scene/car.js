@@ -382,38 +382,38 @@ function buildSedanMesh(disposables) {
 
   const materials = {
     paint: new THREE.MeshPhysicalMaterial({
-      color: 0x9c2f2d,
-      metalness: 0.65,
-      roughness: 0.24,
-      clearcoat: 0.72,
-      clearcoatRoughness: 0.14,
-      envMapIntensity: 1.25,
+      color: 0x8f282a,
+      metalness: 0.58,
+      roughness: 0.28,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 1.05,
     }),
     darkTrim: new THREE.MeshStandardMaterial({
       color: 0x181a1f,
-      metalness: 0.28,
-      roughness: 0.68,
+      metalness: 0.24,
+      roughness: 0.62,
     }),
     grille: new THREE.MeshStandardMaterial({
       color: 0x111216,
-      metalness: 0.42,
-      roughness: 0.55,
+      metalness: 0.38,
+      roughness: 0.52,
     }),
     chrome: new THREE.MeshStandardMaterial({
       color: 0xd9dde4,
-      metalness: 0.92,
-      roughness: 0.18,
+      metalness: 0.90,
+      roughness: 0.20,
     }),
     glass: new THREE.MeshPhysicalMaterial({
       color: 0x101822,
-      metalness: 0.72,
-      roughness: 0.08,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.05,
+      metalness: 0.48,
+      roughness: 0.10,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.08,
       transparent: true,
-      opacity: 0.66,
+      opacity: 0.72,
       side: THREE.DoubleSide,
-      envMapIntensity: 1.5,
+      envMapIntensity: 1.15,
     }),
     interior: new THREE.MeshStandardMaterial({
       color: 0x1c181a,
@@ -666,9 +666,14 @@ function buildSedanMesh(disposables) {
     addBox(0.18, 0.088, 0.11, materials.paint, side * 0.96, 1.00, -0.58, 0, side * -0.12, 0);
     addBox(0.03, 0.068, 0.08, materials.chrome, side * 0.96, 1.00, -0.525, 0, 0, 0, false);
 
-    // Flush door handles
+    // Flush door handles + crisp vertical door shut-line seams
     addBox(0.032, 0.028, 0.17, materials.chrome, side * (CAR_WIDTH * 0.5 - 0.015), 0.84, -0.18, 0, 0, 0, false);
     addBox(0.032, 0.028, 0.17, materials.chrome, side * (CAR_WIDTH * 0.5 - 0.015), 0.86, 0.68, 0, 0, 0, false);
+    addBox(0.016, 0.56, 0.018, materials.darkTrim, side * (CAR_WIDTH * 0.5 - 0.01), 0.62, -0.68, 0, 0, 0, false);
+    addBox(0.016, 0.58, 0.018, materials.darkTrim, side * (CAR_WIDTH * 0.5 - 0.01), 0.63, 0.12, 0, 0, 0, false);
+    addBox(0.016, 0.48, 0.018, materials.darkTrim, side * (CAR_WIDTH * 0.5 - 0.01), 0.68, 0.96, 0, 0, 0, false);
+    // Subtle sculpted side character crease along doors
+    addBox(0.020, 0.018, 1.94, materials.darkTrim, side * (CAR_WIDTH * 0.5 - 0.008), 0.66, 0.08, 0, 0, 0, false);
   }
 
   // Roof shark-fin antenna
@@ -713,6 +718,8 @@ function buildSedanMesh(disposables) {
     exhaust.position.set(side * 0.54, 0.29, 2.25);
     bodyGroup.add(exhaust);
     disposables.geometries.push(exhaustGeo);
+    // Rear bumper red reflector strips
+    addBox(0.24, 0.024, 0.06, materials.taillight, side * 0.56, 0.42, 2.205, 0, side * 0.16, 0, false);
   }
 
   // Turkish License Plates (41 KRF 34) - Front & Rear

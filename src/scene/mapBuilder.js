@@ -23,39 +23,39 @@ const SIDEWALK_WIDTHS = {
 };
 
 const LANDUSE_BASE_STYLES = {
-  residential: { color: 0xafa79b, yOffset: 0.0, tex: 'concrete', uvScale: 10, roughness: 0.94 },
-  farmland: { color: 0xa2a57a, yOffset: 0.004, tex: 'grass', uvScale: 24, roughness: 0.96 },
-  industrial: { color: 0x939090, yOffset: 0.006, tex: 'concrete', uvScale: 12, roughness: 0.92 },
-  commercial: { color: 0xbcb4a8, yOffset: 0.008, tex: 'plaza', uvScale: 10, roughness: 0.90 },
-  retail: { color: 0xc2b6aa, yOffset: 0.008, tex: 'plaza', uvScale: 10, roughness: 0.90 },
-  cemetery: { color: 0x8ea27f, yOffset: 0.01, tex: 'grass', uvScale: 16, roughness: 0.95 },
-  brownfield: { color: 0xa6947f, yOffset: 0.012, tex: 'soil', uvScale: 12, roughness: 0.97 },
-  construction: { color: 0xb8a389, yOffset: 0.012, tex: 'soil', uvScale: 10, roughness: 0.97 },
-  garages: { color: 0x8f8c88, yOffset: 0.012, tex: 'parking', uvScale: 10, roughness: 0.92 },
-  sand: { color: 0xd0be9d, yOffset: 0.014, tex: 'soil', uvScale: 10, roughness: 0.96 },
-  bare_rock: { color: 0xa29a91, yOffset: 0.014, tex: 'concrete', uvScale: 14, roughness: 0.95 },
+  residential: { color: 0xa4aa8e, yOffset: 0.0, tex: 'grass', uvScale: 12, roughness: 0.96, shaderMode: 'residential' },
+  farmland: { color: 0x9aa36e, yOffset: 0.004, tex: 'grass', uvScale: 20, roughness: 0.97, shaderMode: 'farmland' },
+  industrial: { color: 0x8e8d8c, yOffset: 0.006, tex: 'concrete', uvScale: 12, roughness: 0.92, shaderMode: 'industrial' },
+  commercial: { color: 0xbcb3a4, yOffset: 0.008, tex: 'plaza', uvScale: 9, roughness: 0.89, shaderMode: 'commercial' },
+  retail: { color: 0xc2b5a7, yOffset: 0.008, tex: 'plaza', uvScale: 9, roughness: 0.89, shaderMode: 'commercial' },
+  cemetery: { color: 0x7e996b, yOffset: 0.01, tex: 'grass', uvScale: 15, roughness: 0.96, shaderMode: 'park' },
+  brownfield: { color: 0x9e8c74, yOffset: 0.012, tex: 'soil', uvScale: 11, roughness: 0.98, shaderMode: 'construction' },
+  construction: { color: 0xb0987b, yOffset: 0.012, tex: 'soil', uvScale: 9, roughness: 0.98, shaderMode: 'construction' },
+  garages: { color: 0x868582, yOffset: 0.012, tex: 'parking', uvScale: 9, roughness: 0.92, shaderMode: 'industrial' },
+  sand: { color: 0xc8b594, yOffset: 0.014, tex: 'soil', uvScale: 10, roughness: 0.96, shaderMode: 'landuse' },
+  bare_rock: { color: 0x968f86, yOffset: 0.014, tex: 'concrete', uvScale: 12, roughness: 0.95, shaderMode: 'industrial' },
 };
 
 const LANDUSE_ACCENT_STYLES = {
-  forest: { color: 0x748e5d, y: 0.028, tex: 'grass', uvScale: 22, roughness: 0.96 },
-  wood: { color: 0x7c9561, y: 0.029, tex: 'grass', uvScale: 22, roughness: 0.96 },
-  scrub: { color: 0x8ea16a, y: 0.032, tex: 'grass', uvScale: 18, roughness: 0.96 },
-  heath: { color: 0x9fa370, y: 0.032, tex: 'grass', uvScale: 18, roughness: 0.96 },
-  meadow: { color: 0x9cb16d, y: 0.033, tex: 'grass', uvScale: 20, roughness: 0.95 },
-  orchard: { color: 0x8fa765, y: 0.033, tex: 'grass', uvScale: 18, roughness: 0.95 },
-  park: { color: 0x92b46e, y: 0.038, tex: 'grass', uvScale: 15, roughness: 0.94 },
-  garden: { color: 0x96b872, y: 0.039, tex: 'grass', uvScale: 14, roughness: 0.94 },
-  grass: { color: 0xa4ba7a, y: 0.037, tex: 'grass', uvScale: 16, roughness: 0.95 },
-  school: { color: 0xc2b8a8, y: 0.042, tex: 'plaza', uvScale: 10, roughness: 0.90 },
-  hospital: { color: 0xc7beb1, y: 0.042, tex: 'plaza', uvScale: 10, roughness: 0.90 },
-  civic: { color: 0xc7bdb0, y: 0.042, tex: 'plaza', uvScale: 10, roughness: 0.90 },
-  sports_centre: { color: 0xb2ae9f, y: 0.043, tex: 'plaza', uvScale: 10, roughness: 0.90 },
-  playground: { color: 0xc69474, y: 0.046, tex: 'soil', uvScale: 8, roughness: 0.93 },
-  pitch: { color: 0x76aa64, y: 0.048, tex: 'grass', uvScale: 12, roughness: 0.90 },
-  track: { color: 0xb8725e, y: 0.048, tex: 'soil', uvScale: 8, roughness: 0.92 },
-  marina: { color: 0xb0a79a, y: 0.048, tex: 'plaza', uvScale: 10, roughness: 0.90 },
-  parking: { color: 0xb6bbc4, y: 0.05, tex: 'parking', uvScale: 8, roughness: 0.88 },
-  plaza: { color: 0xd0c6b6, y: 0.052, tex: 'plaza', uvScale: 8, roughness: 0.88 },
+  forest: { color: 0x678350, y: 0.028, tex: 'grass', uvScale: 20, roughness: 0.97, shaderMode: 'park' },
+  wood: { color: 0x6e8b55, y: 0.029, tex: 'grass', uvScale: 20, roughness: 0.97, shaderMode: 'park' },
+  scrub: { color: 0x82965e, y: 0.032, tex: 'grass', uvScale: 16, roughness: 0.96, shaderMode: 'park' },
+  heath: { color: 0x929963, y: 0.032, tex: 'grass', uvScale: 16, roughness: 0.96, shaderMode: 'park' },
+  meadow: { color: 0x8fa661, y: 0.033, tex: 'grass', uvScale: 18, roughness: 0.95, shaderMode: 'park' },
+  orchard: { color: 0x849d5b, y: 0.033, tex: 'grass', uvScale: 16, roughness: 0.95, shaderMode: 'park' },
+  park: { color: 0x84aa62, y: 0.038, tex: 'grass', uvScale: 14, roughness: 0.94, shaderMode: 'park' },
+  garden: { color: 0x89b065, y: 0.039, tex: 'grass', uvScale: 13, roughness: 0.94, shaderMode: 'park' },
+  grass: { color: 0x96b06d, y: 0.037, tex: 'grass', uvScale: 14, roughness: 0.95, shaderMode: 'park' },
+  school: { color: 0xc0b5a4, y: 0.042, tex: 'plaza', uvScale: 9, roughness: 0.89, shaderMode: 'commercial' },
+  hospital: { color: 0xc5bbb0, y: 0.042, tex: 'plaza', uvScale: 9, roughness: 0.89, shaderMode: 'commercial' },
+  civic: { color: 0xc4bab0, y: 0.042, tex: 'plaza', uvScale: 9, roughness: 0.89, shaderMode: 'commercial' },
+  sports_centre: { color: 0xb0aa9a, y: 0.043, tex: 'plaza', uvScale: 9, roughness: 0.90, shaderMode: 'commercial' },
+  playground: { color: 0xc08c6c, y: 0.046, tex: 'soil', uvScale: 7, roughness: 0.93, shaderMode: 'landuse' },
+  pitch: { color: 0x6ea35a, y: 0.048, tex: 'grass', uvScale: 10, roughness: 0.90, shaderMode: 'park' },
+  track: { color: 0xb26a56, y: 0.048, tex: 'soil', uvScale: 8, roughness: 0.92, shaderMode: 'landuse' },
+  marina: { color: 0xaea496, y: 0.048, tex: 'plaza', uvScale: 9, roughness: 0.90, shaderMode: 'commercial' },
+  parking: { color: 0xafb4bc, y: 0.05, tex: 'parking', uvScale: 8, roughness: 0.88, shaderMode: 'asphalt' },
+  plaza: { color: 0xcdc2b0, y: 0.052, tex: 'plaza', uvScale: 8, roughness: 0.87, shaderMode: 'commercial' },
 };
 
 const ASPHALT_ROAD_TYPES = new Set([
@@ -810,7 +810,7 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
       }),
-      { mode: 'landuse' }
+      { mode: style.shaderMode || 'landuse' }
     );
     const mesh = new THREE.Mesh(merged, mat);
     mesh.receiveShadow = true;
@@ -857,7 +857,7 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
       }),
-      { mode: 'landuse' }
+      { mode: style.shaderMode || 'landuse' }
     );
     const mesh = new THREE.Mesh(merged, mat);
     mesh.receiveShadow = true;
@@ -1998,19 +1998,20 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
       const midX = (seg.a.x + seg.b.x) * 0.5;
       const midZ = (seg.a.z + seg.b.z) * 0.5;
       const distCenter = Math.hypot(midX, midZ);
-      if (distCenter > 550) continue;
+      if (distCenter > 720) continue;
 
       let score = 0;
-      if (seg.name) score += 25;
-      if (/bağdat/i.test(seg.name)) score += 60;
-      if (seg.width >= 7.0) score += 25;
-      if (seg.type === 'secondary') score += 30;
+      if (seg.name) score += 28;
+      if (/bağdat/i.test(seg.name)) score += 65;
+      if (seg.width >= 9.0) score += 32;
+      else if (seg.width >= 7.0) score += 22;
+      if (seg.type === 'secondary') score += 34;
       else if (seg.type === 'tertiary') score += 24;
-      else if (seg.type === 'primary') score += 18;
-      else if (seg.type === 'residential') score += 12;
+      else if (seg.type === 'primary') score += 16;
+      else if (seg.type === 'residential') score += 10;
 
-      score += Math.min(25, seg.len * 0.6);
-      score -= distCenter * 0.14;
+      score += Math.min(30, seg.len * 0.7);
+      score -= distCenter * 0.08;
 
       if (score > bestScore) {
         bestScore = score;
