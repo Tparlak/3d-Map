@@ -1111,10 +1111,10 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
     let roughness = 0.9;
     if (entry.matKind === 'asphalt') {
       mapTex = texAsphalt;
-      roughness = 0.82;
+      roughness = 0.90;
     } else if (entry.matKind === 'stone') {
       mapTex = texPlaza;
-      roughness = 0.88;
+      roughness = 0.90;
     }
     // Avoid multiplying dark asphalt texture by dark ROAD_STYLES hex color (previously caused near-black roads)
     const roadColor = mapTex ? new THREE.Color(entry.matKind === 'asphalt' ? 0xdcd8d2 : 0xeae4da) : new THREE.Color(entry.color);
@@ -1123,10 +1123,10 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
       color: roadColor,
       map: mapTex || null,
       normalMap: useAsphaltPbr ? pbrAsphalt.normalMap || null : null,
-      normalScale: new THREE.Vector2(0.45, 0.45),
+      normalScale: new THREE.Vector2(0.42, 0.42),
       roughnessMap: useAsphaltPbr ? pbrAsphalt.roughnessMap || null : null,
       roughness: useAsphaltPbr && pbrAsphalt.roughnessMap ? 0.96 : roughness,
-      metalness: entry.matKind === 'asphalt' ? 0.04 : 0.02,
+      metalness: entry.matKind === 'asphalt' ? 0.02 : 0.01,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -1384,17 +1384,34 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
             pushSlopedUpQuad(copingAcc, ax, yTopA, az, outZ0, bx, yTopB, bz, outZ1, 4.0, side < 0);
           }
 
-          // Watertight exterior grass apron from retaining wall outward to cover culled GroundPlane strip
+          // Watertight exterior grass apron from retaining wall outward with per-vertex DEM elevation
           const apInZ0 = zcA + side * wallHalfW;
           const apInZ1 = zcB + side * wallHalfW;
-          const apOutZ0 = zcA + side * 42.0;
-          const apOutZ1 = zcB + side * 42.0;
-          const apYA = terrainY(ax, apInZ0) + LAYERS.ground;
-          const apYB = terrainY(bx, apInZ1) + LAYERS.ground;
-          pushSlopedUpQuad(outerApronAcc, ax, apYA, apInZ0, apOutZ0, bx, apYB, apInZ1, apOutZ1, 18.0, side < 0);
+          const apOutZ0 = zcA + side * 22.0;
+          const apOutZ1 = zcB + side * 22.0;
+          const yInA = terrainY(ax, apInZ0) + LAYERS.ground;
+          const yInB = terrainY(bx, apInZ1) + LAYERS.ground;
+          const yOutA = terrainY(ax, apOutZ0) + LAYERS.ground;
+          const yOutB = terrainY(bx, apOutZ1) + LAYERS.ground;
+          const apInv = 1 / 18.0;
+          if (side > 0) {
+            outerApronAcc.pushVertex(ax, yInA, apInZ0, 0, 1, 0, ax * apInv, -apInZ0 * apInv);
+            outerApronAcc.pushVertex(ax, yOutA, apOutZ0, 0, 1, 0, ax * apInv, -apOutZ0 * apInv);
+            outerApronAcc.pushVertex(bx, yOutB, apOutZ1, 0, 1, 0, bx * apInv, -apOutZ1 * apInv);
+            outerApronAcc.pushVertex(ax, yInA, apInZ0, 0, 1, 0, ax * apInv, -apInZ0 * apInv);
+            outerApronAcc.pushVertex(bx, yOutB, apOutZ1, 0, 1, 0, bx * apInv, -apOutZ1 * apInv);
+            outerApronAcc.pushVertex(bx, yInB, apInZ1, 0, 1, 0, bx * apInv, -apInZ1 * apInv);
+          } else {
+            outerApronAcc.pushVertex(ax, yOutA, apOutZ0, 0, 1, 0, ax * apInv, -apOutZ0 * apInv);
+            outerApronAcc.pushVertex(ax, yInA, apInZ0, 0, 1, 0, ax * apInv, -apInZ0 * apInv);
+            outerApronAcc.pushVertex(bx, yInB, apInZ1, 0, 1, 0, bx * apInv, -apInZ1 * apInv);
+            outerApronAcc.pushVertex(ax, yOutA, apOutZ0, 0, 1, 0, ax * apInv, -apOutZ0 * apInv);
+            outerApronAcc.pushVertex(bx, yInB, apInZ1, 0, 1, 0, bx * apInv, -apInZ1 * apInv);
+            outerApronAcc.pushVertex(bx, yOutB, apOutZ1, 0, 1, 0, bx * apInv, -apOutZ1 * apInv);
+          }
         }
 
-        // Low concrete New Jersey center divider median down D-100 center (smoothly sloped)
+        // Low concrete New Jersey center divider median down D-100 center (smoothly sloped, outward winding both sides)
         if (floorOffA < -0.5 || floorOffB < -0.5) {
           const medHalfW = 0.72;
           const mBotA = terrainY(ax, zcA) + floorOffA - 0.35;
@@ -1406,12 +1423,21 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
           for (const ms of [-1, 1]) {
             const mzA = zcA + ms * medHalfW;
             const mzB = zcB + ms * medHalfW;
-            retWallAcc.pushVertex(ax, mBotA, mzA, 0, 0, ms, 0, 0);
-            retWallAcc.pushVertex(ax, mTopA, mzA, 0, 0, ms, 0, 0.35);
-            retWallAcc.pushVertex(bx, mTopB, mzB, 0, 0, ms, uLen, 0.35);
-            retWallAcc.pushVertex(ax, mBotA, mzA, 0, 0, ms, 0, 0);
-            retWallAcc.pushVertex(bx, mTopB, mzB, 0, 0, ms, uLen, 0.35);
-            retWallAcc.pushVertex(bx, mBotB, mzB, 0, 0, ms, uLen, 0);
+            if (ms > 0) {
+              retWallAcc.pushVertex(ax, mBotA, mzA, 0, 0, 1, 0, 0);
+              retWallAcc.pushVertex(bx, mTopB, mzB, 0, 0, 1, uLen, 0.35);
+              retWallAcc.pushVertex(ax, mTopA, mzA, 0, 0, 1, 0, 0.35);
+              retWallAcc.pushVertex(ax, mBotA, mzA, 0, 0, 1, 0, 0);
+              retWallAcc.pushVertex(bx, mBotB, mzB, 0, 0, 1, uLen, 0);
+              retWallAcc.pushVertex(bx, mTopB, mzB, 0, 0, 1, uLen, 0.35);
+            } else {
+              retWallAcc.pushVertex(ax, mBotA, mzA, 0, 0, -1, 0, 0);
+              retWallAcc.pushVertex(ax, mTopA, mzA, 0, 0, -1, 0, 0.35);
+              retWallAcc.pushVertex(bx, mTopB, mzB, 0, 0, -1, uLen, 0.35);
+              retWallAcc.pushVertex(ax, mBotA, mzA, 0, 0, -1, 0, 0);
+              retWallAcc.pushVertex(bx, mTopB, mzB, 0, 0, -1, uLen, 0.35);
+              retWallAcc.pushVertex(bx, mBotB, mzB, 0, 0, -1, uLen, 0);
+            }
           }
           pushSlopedUpQuad(copingAcc, ax, mTopA, zcA - medHalfW, zcA + medHalfW, bx, mTopB, zcB - medHalfW, zcB + medHalfW, 3.0);
         }
@@ -1421,12 +1447,18 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
     emitRetainingRun(xWestRamp - 8, xEastRamp + 8, 6);
 
     if (floorAcc.hasData) {
-      const fMat = new THREE.MeshStandardMaterial({
-        color: 0x45474d,
-        map: texAsphalt || texConcrete || null,
-        roughness: 0.94,
-        metalness: 0.02,
-      });
+      const fMat = applyWorldSurfaceShader(
+        new THREE.MeshStandardMaterial({
+          color: 0xc2beb8,
+          map: texAsphalt || texConcrete || null,
+          normalMap: pbrAsphalt?.normalMap || null,
+          normalScale: new THREE.Vector2(0.38, 0.38),
+          roughnessMap: pbrAsphalt?.roughnessMap || null,
+          roughness: 0.95,
+          metalness: 0.02,
+        }),
+        { mode: 'asphalt' }
+      );
       const m = new THREE.Mesh(floorAcc.toBufferGeometry(), fMat);
       m.receiveShadow = true;
       m.name = 'D100TunnelFloor';

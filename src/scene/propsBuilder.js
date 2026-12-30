@@ -1632,18 +1632,18 @@ export function buildStreetProps({
   if (carTransforms.length > 0) {
     const bodyMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
-      roughness: 0.28,
-      metalness: 0.56,
+      roughness: 0.30,
+      metalness: 0.50,
       clearcoat: 0.78,
       clearcoatRoughness: 0.16,
-      envMapIntensity: 1.25,
+      envMapIntensity: 1.0,
     });
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: 0x162230,
       roughness: 0.10,
-      metalness: 0.35,
-      clearcoat: 1.0,
-      envMapIntensity: 1.45,
+      metalness: 0.32,
+      clearcoat: 0.92,
+      envMapIntensity: 0.95,
     });
     const trimWheelMat = new THREE.MeshStandardMaterial({
       color: 0x1d2026,

@@ -11,7 +11,7 @@ export const QUALITY_PROFILES = {
     bloom: false,
     bloomStrength: 0.0,
     lodDistance: 120,
-    fogDensity: 0.00056,
+    fogDensity: 0.00038,
   },
   medium: {
     id: 'medium',
@@ -20,9 +20,9 @@ export const QUALITY_PROFILES = {
     shadows: true,
     shadowMapSize: 1024,
     bloom: true,
-    bloomStrength: 0.14,
+    bloomStrength: 0.10,
     lodDistance: 200,
-    fogDensity: 0.00046,
+    fogDensity: 0.00034,
   },
   high: {
     id: 'high',
@@ -31,9 +31,9 @@ export const QUALITY_PROFILES = {
     shadows: true,
     shadowMapSize: 2048,
     bloom: true,
-    bloomStrength: 0.20,
+    bloomStrength: 0.14,
     lodDistance: 320,
-    fogDensity: 0.00042,
+    fogDensity: 0.00031,
   },
   ultra: {
     id: 'ultra',
@@ -42,9 +42,9 @@ export const QUALITY_PROFILES = {
     shadows: true,
     shadowMapSize: 2048,
     bloom: true,
-    bloomStrength: 0.24,
+    bloomStrength: 0.18,
     lodDistance: 500,
-    fogDensity: 0.00038,
+    fogDensity: 0.00028,
   },
 };
 

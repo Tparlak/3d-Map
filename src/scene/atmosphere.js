@@ -207,7 +207,7 @@ export function createAtmosphere(
     initialShadowSize = SHADOW_MAP_SIZE,
     enableShadows = true,
     enableBloom = true,
-    bloomStrength = 0.18,
+    bloomStrength = 0.14,
   } = {}
 ) {
   const gl = renderer.getContext();
@@ -234,7 +234,7 @@ export function createAtmosphere(
   let shadowTexelSize = (SHADOW_HALF_EXTENT * 2) / shadowMapSize;
 
   // Subtle warm atmospheric haze for aerial perspective without muddy wash
-  scene.fog = new THREE.FogExp2(SUNSET_COLORS.fog, 0.00036);
+  scene.fog = new THREE.FogExp2(SUNSET_COLORS.fog, 0.00031);
   scene.background = new THREE.Color('#3d4868');
 
   // Sunset Sky Dome

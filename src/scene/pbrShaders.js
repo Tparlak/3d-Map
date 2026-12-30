@@ -88,8 +88,8 @@ export function createInteriorMappingMaterial(sunDirection = new THREE.Vector3(-
     side: THREE.DoubleSide,
     uniforms: {
       uSunDir: { value: sunDirection.clone().normalize() },
-      uFogColor: { value: new THREE.Color(0xdda883) },
-      uFogDensity: { value: 0.00042 },
+      uFogColor: { value: new THREE.Color(0xcfb6a2) },
+      uFogDensity: { value: 0.00031 },
       uLitRatio: { value: 0.44 },
     },
     vertexShader: /* glsl */ `
@@ -210,12 +210,12 @@ export function createInteriorMappingMaterial(sunDirection = new THREE.Vector3(-
 
         // Balanced Fresnel sky + sunset sun reflection on window glass (linear RGB)
         float cosTheta = max(dot(N, V), 0.0);
-        float fresnel = 0.04 + 0.46 * pow(1.0 - cosTheta, 3.8);
+        float fresnel = 0.04 + 0.34 * pow(1.0 - cosTheta, 3.8);
         vec3 R = reflect(-V, N);
         float skyUp = clamp(R.y, 0.0, 1.0);
-        vec3 skyRefl = mix(vec3(0.76, 0.34, 0.14), vec3(0.045, 0.088, 0.22), smoothstep(0.0, 0.52, skyUp));
-        float sunSpec = pow(max(dot(R, normalize(uSunDir)), 0.0), 48.0);
-        skyRefl += vec3(1.15, 0.75, 0.42) * sunSpec * 1.45;
+        vec3 skyRefl = mix(vec3(0.68, 0.38, 0.22), vec3(0.06, 0.11, 0.24), smoothstep(0.0, 0.52, skyUp));
+        float sunSpec = pow(max(dot(R, normalize(uSunDir)), 0.0), 56.0);
+        skyRefl += vec3(1.05, 0.78, 0.52) * sunSpec * 0.95;
 
         vec3 color = mix(interior, skyRefl, fresnel);
 
