@@ -805,7 +805,26 @@ export function createCar({
     const h = mapData?.getRoadHeightAt?.(x, z);
     return Number.isFinite(h) ? h : LAYERS.roadLocal;
   };
-  const startY = initialRoad?.height ?? sampleRoadHeight(startX, startZ);
+  const startY = Number.isFinite(mapData?.getRoadHeightAt?.(startX, startZ))
+    ? sampleRoadHeight(startX, startZ)
+    : (initialRoad?.height ?? LAYERS.roadLocal);
+
+  const _slopeNormal = new THREE.Vector3(0, 1, 0);
+  function computeTerrainSlope(x, z, heading) {
+    if (!terrain?.loaded) return { pitch: 0, roll: 0 };
+    terrain.getTerrainNormal(x, z, _slopeNormal);
+    const nfx = Math.sin(heading);
+    const nfz = -Math.cos(heading);
+    const nrx = Math.cos(heading);
+    const nrz = Math.sin(heading);
+    const fwdDot = _slopeNormal.x * nfx + _slopeNormal.z * nfz;
+    const rightDot = _slopeNormal.x * nrx + _slopeNormal.z * nrz;
+    // Uphill along local -Z means normal tilts backward (fwdDot < 0); positive rotation.x pitches nose UP
+    const pitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(-fwdDot, -0.45, 0.45)), -0.32, 0.32);
+    const roll = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(-rightDot, -0.45, 0.45)), -0.25, 0.25);
+    return { pitch, roll };
+  }
+  const initSlope = computeTerrainSlope(startX, startZ, startHeading);
 
   const state = {
     x: startX,
@@ -831,10 +850,9 @@ export function createCar({
     accelSmoothed: 0,
     latAccelSmoothed: 0,
     vibPhase: 0,
-    terrainPitch: 0,
-    terrainRoll: 0,
+    terrainPitch: initSlope.pitch,
+    terrainRoll: initSlope.roll,
   };
-  const _slopeNormal = new THREE.Vector3(0, 1, 0);
 
   // Camera & OrbitControls setup
   const orbitControls = domElement ? new OrbitControls(camera, domElement) : null;
@@ -1054,16 +1072,17 @@ export function createCar({
       camera.position.copy(camPos);
       camera.lookAt(camTarget);
     } else if (mode === 1) {
-      // Tampon Kamerası: low thrilling hood/bumper POV
+      // Tampon Kamerası: clear front-bumper POV ahead of hood/headlights, pitched with DEM slope
+      const slopeTan = Math.tan(state.terrainPitch || 0);
       desiredCamPos.set(
-        state.x + fx * 1.18,
-        state.y + 1.06 + state.bodyBounce * 0.4,
-        state.z + fz * 1.18
+        state.x + fx * 2.38,
+        state.y + 1.02 + state.bodyBounce * 0.4,
+        state.z + fz * 2.38
       );
       desiredCamTarget.set(
-        state.x + fx * 22.0,
-        state.y + 0.92,
-        state.z + fz * 22.0
+        state.x + fx * 24.0,
+        state.y + 0.92 + slopeTan * 21.6,
+        state.z + fz * 24.0
       );
       targetFov = 60 + speedRatio * 10;
 
@@ -1242,15 +1261,10 @@ export function createCar({
 
     // Align chassis gently to Copernicus DEM terrain slope
     if (terrain?.loaded) {
-      terrain.getTerrainNormal(state.x, state.z, _slopeNormal);
-      // Forward slope along (nfx, nfz) & lateral slope along (nrx, nrz)
-      const fwdDot = _slopeNormal.x * nfx + _slopeNormal.z * nfz;
-      const rightDot = _slopeNormal.x * nrx + _slopeNormal.z * nrz;
-      const tPitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(fwdDot, -0.45, 0.45)), -0.32, 0.32);
-      const tRoll = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(-rightDot, -0.45, 0.45)), -0.25, 0.25);
+      const targetSlope = computeTerrainSlope(state.x, state.z, state.heading);
       const slopeAlpha = 1 - Math.exp(-6.5 * dt);
-      state.terrainPitch += (tPitch - state.terrainPitch) * slopeAlpha;
-      state.terrainRoll += (tRoll - state.terrainRoll) * slopeAlpha;
+      state.terrainPitch += (targetSlope.pitch - state.terrainPitch) * slopeAlpha;
+      state.terrainRoll += (targetSlope.roll - state.terrainRoll) * slopeAlpha;
     }
 
     // Gentle engine / road micro-vibration
@@ -1307,7 +1321,11 @@ export function createCar({
     state.x = road.x;
     state.z = road.z;
     state.heading = road.heading;
-    state.y = road.height ?? sampleRoadHeight(road.x, road.z);
+    const sampledH = mapData?.getRoadHeightAt?.(road.x, road.z);
+    state.y = Number.isFinite(sampledH) ? sampledH : (road.height ?? LAYERS.roadLocal);
+    const slope = computeTerrainSlope(state.x, state.z, state.heading);
+    state.terrainPitch = slope.pitch;
+    state.terrainRoll = slope.roll;
     state.vx = 0;
     state.vz = 0;
     state.speed = 0;
@@ -1326,14 +1344,25 @@ export function createCar({
     if (road.name) state.streetName = road.name;
 
     applyWorldTransform();
+    const fx = Math.sin(state.heading);
+    const fz = -Math.cos(state.heading);
     if (state.cameraMode === 3 && orbitControls) {
       orbitControls.target.set(state.x, state.y + 1.5, state.z);
       orbitControls.update();
+    } else if (state.cameraMode === 1) {
+      const slopeTan = Math.tan(state.terrainPitch || 0);
+      camPos.set(state.x + fx * 2.38, state.y + 1.02, state.z + fz * 2.38);
+      camTarget.set(state.x + fx * 24.0, state.y + 0.92 + slopeTan * 21.6, state.z + fz * 24.0);
+      camera.position.copy(camPos);
+      camera.lookAt(camTarget);
+    } else if (state.cameraMode === 2) {
+      camPos.set(state.x + fx * 2.0, state.y + 52.0, state.z + fz * 2.0 + 18.0);
+      camTarget.set(state.x + fx * 5.0, state.y + 0.5, state.z + fz * 5.0);
+      camera.position.copy(camPos);
+      camera.lookAt(camTarget);
     } else {
-      const fx = Math.sin(state.heading);
-      const fz = -Math.cos(state.heading);
-      camPos.set(state.x - fx * 8.2, state.y + 3.2, state.z - fz * 8.2);
-      camTarget.set(state.x + fx * 4.5, state.y + 1.15, state.z + fz * 4.5);
+      camPos.set(state.x - fx * 7.8, state.y + 3.15, state.z - fz * 7.8);
+      camTarget.set(state.x + fx * 4.6, state.y + 1.15, state.z + fz * 4.6);
       camera.position.copy(camPos);
       camera.lookAt(camTarget);
     }

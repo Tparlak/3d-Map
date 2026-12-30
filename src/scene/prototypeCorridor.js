@@ -304,7 +304,7 @@ export function buildPrototypeCorridor({
       // (hides underlying procedural window pattern cleanly while preserving P-toggle rollback)
       const skinBottom = Math.min(b.baseY ?? baseGrade, baseGrade);
       const skinH = Math.max(2.0, wallTop - skinBottom);
-      const inset = 0.015;
+      const inset = 0.0;
       const pushOff = 0.04;
       const tx = dx / len;
       const tz = dz / len;

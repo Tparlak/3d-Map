@@ -1386,13 +1386,17 @@ export function buildMapLayers({ osmData, boundaryRings, textures = {}, terrain 
         if (res.distSq < bestDistSq) {
           bestDistSq = res.distSq;
           const dist = Math.sqrt(res.distSq);
+          const isTun = /841022980|841022982/.test(String(seg.roadId || ''));
+          const worldRoadY =
+            seg.layer +
+            (terrainY ? terrainY(res.cx, res.cz) + (isTun ? terrain.getD100TunnelOffset(res.cx, res.cz) : 0) : 0);
           best = {
             segment: seg,
             dist,
             distFromEdge: Math.max(0, dist - seg.width * 0.5),
             closestPoint: { x: res.cx, z: res.cz },
             t: res.t,
-            roadY: seg.layer,
+            roadY: worldRoadY,
           };
         }
       }
