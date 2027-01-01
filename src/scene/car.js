@@ -1173,6 +1173,10 @@ export function createCar({
     orbitControls.maxPolarAngle = Math.PI * 0.485;
     orbitControls.minDistance = 6;
     orbitControls.maxDistance = 420;
+    orbitControls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    };
   }
 
   const camPos = new THREE.Vector3(

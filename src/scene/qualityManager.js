@@ -1,6 +1,8 @@
 // Scalable quality profiles (DÜŞÜK / ORTA / YÜKSEK / ULTRA) with dynamic pixel ratio,
 // shadow map control, bloom toggle, LOD distance, and optional FPS auto-adjustment.
 
+import { resolveDefaultQuality } from './inputState.js';
+
 export const QUALITY_PROFILES = {
   low: {
     id: 'low',
@@ -69,13 +71,15 @@ export function createQualityManager({
   prototypeGroup = null,
   buildingData = null,
   initialProfile = null,
+  isMobile = false,
 } = {}) {
   const isSoftwareGl = detectSoftwareGl(renderer);
-  let activeId = initialProfile && QUALITY_PROFILES[initialProfile]
-    ? initialProfile
-    : isSoftwareGl
-      ? 'low'
-      : 'high';
+  let activeId = resolveDefaultQuality({
+    isSoftwareGl,
+    isMobile,
+    requestedQuality: initialProfile,
+    availableProfiles: Object.keys(QUALITY_PROFILES),
+  });
 
   let autoAdjust = false;
   let frameCount = 0;

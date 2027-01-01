@@ -14,6 +14,8 @@ import { loadTerrain } from './scene/terrain.js';
 import { loadPbrTextures } from './scene/pbrShaders.js';
 import { buildPrototypeCorridor } from './scene/prototypeCorridor.js';
 import { createQualityManager, detectSoftwareGl, QUALITY_PROFILES } from './scene/qualityManager.js';
+import { createMobileControls, detectMobileClient } from './scene/mobileControls.js';
+import { createEmptyInput, mergeInputs, resolveDefaultQuality } from './scene/inputState.js';
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
@@ -117,12 +119,13 @@ async function init() {
   );
 
   const isSoftwareGl = detectSoftwareGl(renderer);
-  const initialProfileId =
-    requestedQuality && QUALITY_PROFILES[requestedQuality]
-      ? requestedQuality
-      : isSoftwareGl
-        ? 'low'
-        : 'high';
+  const isMobile = detectMobileClient();
+  const initialProfileId = resolveDefaultQuality({
+    isSoftwareGl,
+    isMobile,
+    requestedQuality,
+    availableProfiles: Object.keys(QUALITY_PROFILES),
+  });
   const initialQuality = QUALITY_PROFILES[initialProfileId];
 
   renderer.setPixelRatio(
@@ -283,6 +286,7 @@ async function init() {
     prototypeGroup: prototypeData.group,
     buildingData,
     initialProfile: initialProfileId,
+    isMobile,
   });
 
   const hud = createHud({
@@ -312,14 +316,65 @@ async function init() {
     hud.showToast('Bağdat Caddesi 180 m Fotogerçekçi Prototip');
   }
 
-  // Input state
-  const keys = {
-    forward: false,
-    backward: false,
-    left: false,
-    right: false,
-    handbrake: false,
+  // Input state (keyboard + multi-touch merged cleanly without clobbering)
+  const keys = createEmptyInput();
+  let minimapVisible = true;
+  let mobileControls = null;
+
+  const syncMobileQuickState = () => {
+    mobileControls?.syncState({
+      minimapVisible,
+      prototypeVisible: Boolean(prototypeData.group.visible),
+      qualityLabel: qualityManager.getProfile().label,
+    });
   };
+
+  function cycleCameraAction() {
+    car.cycleCameraMode();
+    hud.update(car.getState(), car.getCameraModeLabel());
+    hud.showToast(`Kamera: ${car.getCameraModeLabel()}`);
+  }
+
+  function resetCarAction() {
+    car.resetToNearestRoad();
+    hud.update(car.getState(), car.getCameraModeLabel());
+    hud.showToast('Araç en yakın yola sıfırlandı');
+  }
+
+  function toggleMapAction() {
+    minimapVisible = hud.toggleMinimap();
+    syncMobileQuickState();
+  }
+
+  function cycleQualityAction() {
+    const p = qualityManager.cycleProfile();
+    updateMetaText();
+    syncMobileQuickState();
+    hud.showToast(`Kalite: ${p.label}`);
+  }
+
+  function togglePrototypeAction() {
+    const nextVis = !prototypeData.group.visible;
+    prototypeData.group.visible = nextVis;
+    const distToProto = Math.hypot(
+      car.state.x - PROTOTYPE_CORRIDOR.centerX,
+      car.state.z - PROTOTYPE_CORRIDOR.centerZ
+    );
+    if (nextVis && distToProto > 180) {
+      jumpToPrototype();
+    }
+    syncMobileQuickState();
+    hud.showToast(`Prototip: ${nextVis ? 'AÇIK' : 'KAPALI'}`);
+  }
+
+  mobileControls = createMobileControls({
+    onCycleCamera: cycleCameraAction,
+    onResetCar: resetCarAction,
+    onToggleMap: toggleMapAction,
+    onCycleQuality: cycleQualityAction,
+    onTogglePrototype: togglePrototypeAction,
+  });
+  syncMobileQuickState();
 
   function handleKey(e, isDown) {
     const code = e.code;
@@ -354,42 +409,19 @@ async function init() {
         keys.handbrake = isDown;
         break;
       case 'KeyC':
-        if (isDown && !e.repeat) {
-          car.cycleCameraMode();
-          hud.showToast(`Kamera: ${car.getCameraModeLabel()}`);
-        }
+        if (isDown && !e.repeat) cycleCameraAction();
         break;
       case 'KeyR':
-        if (isDown && !e.repeat) {
-          car.resetToNearestRoad();
-          hud.showToast('Araç en yakın yola sıfırlandı');
-        }
+        if (isDown && !e.repeat) resetCarAction();
         break;
       case 'KeyM':
-        if (isDown && !e.repeat) {
-          hud.toggleMinimap();
-        }
+        if (isDown && !e.repeat) toggleMapAction();
         break;
       case 'KeyQ':
-        if (isDown && !e.repeat) {
-          const p = qualityManager.cycleProfile();
-          updateMetaText();
-          hud.showToast(`Kalite: ${p.label}`);
-        }
+        if (isDown && !e.repeat) cycleQualityAction();
         break;
       case 'KeyP':
-        if (isDown && !e.repeat) {
-          const nextVis = !prototypeData.group.visible;
-          prototypeData.group.visible = nextVis;
-          const distToProto = Math.hypot(
-            car.state.x - PROTOTYPE_CORRIDOR.centerX,
-            car.state.z - PROTOTYPE_CORRIDOR.centerZ
-          );
-          if (nextVis && distToProto > 180) {
-            jumpToPrototype();
-          }
-          hud.showToast(`Prototip: ${nextVis ? 'AÇIK' : 'KAPALI'}`);
-        }
+        if (isDown && !e.repeat) togglePrototypeAction();
         break;
       default:
         break;
@@ -406,13 +438,20 @@ async function init() {
     keys.handbrake = false;
   });
 
-  window.addEventListener('resize', () => {
+  const handleResize = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
     atmosphere.resize(w, h);
+    if (!contextLost && !renderer.getContext().isContextLost()) {
+      atmosphere.render();
+    }
+  };
+  window.addEventListener('resize', handleResize);
+  window.addEventListener('orientationchange', () => {
+    window.setTimeout(handleResize, 120);
   });
 
   // Expose debug/inspection handle
@@ -452,6 +491,7 @@ async function init() {
     },
     setCameraMode: (idx) => {
       car.setCameraMode(idx);
+      hud.update(car.getState(), car.getCameraModeLabel());
       hud.showToast(`Kamera: ${car.getCameraModeLabel()}`);
     },
     setQuality: (id) => {
@@ -517,7 +557,7 @@ async function init() {
     lastTime = ts;
     elapsed += dt;
 
-    car.update(dt, keys);
+    car.update(dt, mergeInputs(keys, mobileControls.input));
     const carState = car.getState();
 
     prototypeData.update(elapsed);

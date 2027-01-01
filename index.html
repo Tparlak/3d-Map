@@ -2,7 +2,14 @@
 <html lang="tr">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#161215" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Hacı Osman Mahallesi 3D — Körfez, Kocaeli</title>
     <link
       rel="icon"
@@ -22,7 +29,7 @@
   </head>
   <body>
     <div id="app">
-      <canvas id="scene-canvas" aria-label="Hacı Osman Mahallesi 3D Şehir Sahnesi"></canvas>
+      <canvas id="scene-canvas" data-testid="scene-canvas" aria-label="Hacı Osman Mahallesi 3D Şehir Sahnesi"></canvas>
 
       <div id="loading-screen" role="status" aria-live="polite">
         <div class="loading-backdrop"></div>
@@ -37,17 +44,91 @@
       </div>
 
       <div id="hud" class="hud-hidden" aria-hidden="true">
-        <header class="hud-top-left">
-          <div class="hud-location-kicker">Körfez · Kocaeli</div>
-          <div class="hud-street-name" id="hud-street-name">Hacı Osman Mahallesi</div>
-          <div class="hud-neighborhood-meta" id="hud-meta">Gün Batımı · 3D Sürüş</div>
-        </header>
+        <div class="hud-top-left-stack">
+          <header class="hud-top-left">
+            <div class="hud-location-kicker">Körfez · Kocaeli</div>
+            <div class="hud-street-name" id="hud-street-name">Hacı Osman Mahallesi</div>
+            <div class="hud-neighborhood-meta" id="hud-meta">Gün Batımı · 3D Sürüş</div>
+          </header>
+
+          <nav class="mobile-quick-bar" id="mobile-quick-bar" aria-label="Hızlı kontroller">
+            <button type="button" class="quick-btn" id="btn-cam" aria-label="Kamera modunu değiştir">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M23 7l-7 5 7 5V7z" />
+                <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+              </svg>
+              <span class="quick-btn-label">Kamera</span>
+            </button>
+            <button type="button" class="quick-btn" id="btn-reset" aria-label="Aracı en yakın yola sıfırla">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
+              <span class="quick-btn-label">Sıfırla</span>
+            </button>
+            <button type="button" class="quick-btn is-toggled-on" id="btn-map" aria-label="Haritayı gizle veya göster" aria-pressed="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
+                <line x1="8" y1="2" x2="8" y2="18" />
+                <line x1="16" y1="6" x2="16" y2="22" />
+              </svg>
+              <span class="quick-btn-label">Harita</span>
+            </button>
+            <button type="button" class="quick-btn" id="btn-quality" aria-label="Kalite profilini değiştir">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              </svg>
+              <span class="quick-btn-label">Kalite</span>
+            </button>
+            <button type="button" class="quick-btn is-toggled-on" id="btn-proto" aria-label="Bağdat Caddesi prototipini aç veya kapat" aria-pressed="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="12 2 2 7 12 12 22 7 12 2" />
+                <polyline points="2 17 12 22 22 17" />
+                <polyline points="2 12 12 17 22 12" />
+              </svg>
+              <span class="quick-btn-label">Proto</span>
+            </button>
+          </nav>
+        </div>
 
         <div class="hud-top-right">
-          <div class="hud-camera-chip" id="hud-camera-mode">Takip Kamerası</div>
+          <button type="button" class="hud-camera-chip" id="hud-camera-mode" aria-label="Kamera modunu değiştir">Takip Kamerası</button>
           <div class="hud-minimap-wrap" id="minimap-wrap">
             <canvas id="minimap-canvas" width="200" height="200"></canvas>
             <div class="minimap-north">K</div>
+          </div>
+        </div>
+
+        <div class="mobile-controls" id="mobile-controls" aria-label="Dokunmatik sürüş kontrolleri">
+          <div class="mobile-steer-pad" id="mobile-steer-pad" role="group" aria-label="Direksiyon kontrolü">
+            <button type="button" class="touch-btn touch-steer-btn" id="btn-steer-left" aria-label="Sola dön" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6" />
+              </svg>
+            </button>
+            <button type="button" class="touch-btn touch-steer-btn" id="btn-steer-right" aria-label="Sağa dön" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="mobile-pedals" role="group" aria-label="Pedal kontrolleri">
+            <button type="button" class="touch-btn touch-handbrake-btn" id="btn-handbrake" aria-label="El freni" aria-pressed="false">
+              <span class="touch-btn-code">P</span>
+              <span class="touch-btn-text">El Freni</span>
+            </button>
+            <div class="mobile-main-pedals">
+              <button type="button" class="touch-btn touch-brake-btn" id="btn-brake" aria-label="Fren ve geri vites" aria-pressed="false">
+                <span class="touch-btn-text">FREN</span>
+                <span class="touch-btn-sub">Geri</span>
+              </button>
+              <button type="button" class="touch-btn touch-gas-btn" id="btn-gas" aria-label="Gaz pedalı" aria-pressed="false">
+                <span class="touch-btn-text">GAZ</span>
+                <span class="touch-btn-sub">İleri</span>
+              </button>
+            </div>
           </div>
         </div>
 
